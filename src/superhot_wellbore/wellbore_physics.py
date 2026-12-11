@@ -245,11 +245,60 @@ Modules
 Author: Samuel W. Scott
 """
 
+import threading
 import warnings
 import numpy as np
 import CoolProp.CoolProp as CP
 from iapws import IAPWS97
 from math import pi
+
+
+# CoolProp states reused by fluid_properties_Ph and saturation_pressure_MPa. CP.PropsSI runs a full equation-of-state
+# flash and parses its arguments on every call, so reading several properties of one state through it repeats the
+# flash; reading them from one updated AbstractState gives the same numbers from a single flash. AbstractState objects
+# are not thread-safe, so each thread gets its own.
+_coolprop_states = threading.local()
+
+
+def _water_states():
+    """This thread's CoolProp states for water: (saturated liquid, saturated vapor, pressure-enthalpy)."""
+    states = getattr(_coolprop_states, 'water', None)
+    if states is None:
+        states = _coolprop_states.water = tuple(CP.AbstractState('HEOS', 'Water') for _ in range(3))
+    return states
+
+
+def _coolprop_Ph(pressure_Pa, enthalpy_Jkg):
+    """Temperature, density, viscosity and sound speed of water at (P, h), from one CoolProp flash."""
+    state = _water_states()[2]
+    state.update(CP.HmassP_INPUTS, enthalpy_Jkg, pressure_Pa)
+    return state.T(), state.rhomass(), state.viscosity(), state.speed_sound()
+
+
+# A subcritical state whose temperature is this far from the saturation temperature cannot be two-phase (a two-phase
+# state is at the saturation temperature). CoolProp's saturation-temperature ancillary for water is within 0.012 K of
+# the exact saturation temperature from the triple point to 21.5 MPa, so this margin is about 100 times its error.
+_SINGLE_PHASE_MARGIN_K = 1.0
+
+
+def _coolprop_certainly_single_phase_Ph(pressure_Pa, enthalpy_Jkg):
+    """
+    Temperature, density, viscosity and sound speed of subcritical water at (P, h) when the state is certainly
+    single-phase, or None when it may be two-phase or CoolProp fails (the caller then takes its general path).
+
+    The general path finds the phase from the saturated liquid and vapor enthalpies at P: two saturation flashes,
+    each about three times the cost of the (P, h) flash. For a state well away from saturation, the (P, h) flash and
+    the saturation-temperature ancillary decide the same thing, and the (P, h) flash's properties are the ones the
+    general path would return.
+    """
+    try:
+        T_sat_K = _water_states()[0].saturation_ancillary(CP.iT, 0, CP.iP, pressure_Pa)
+        properties = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
+    except Exception:
+        return None
+    if abs(properties[0] - T_sat_K) > _SINGLE_PHASE_MARGIN_K:
+        return properties
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -563,18 +612,28 @@ def fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props=None):
     # ------------------------------------------------------------------
     try:
         if pressure_Pa < P_CRIT_MPA * 1e6:
+            single_phase = _coolprop_certainly_single_phase_Ph(pressure_Pa, enthalpy_Jkg)
+            if single_phase is not None:
+                temperature, density, viscosity, sound_speed = single_phase
+                return _make_result(
+                    _classify_single_phase(density), temperature,
+                    density, viscosity, np.nan, sound_speed)
+
             # Subcritical: check for two-phase
             try:
-                h_f = CP.PropsSI('H', 'P', pressure_Pa, 'Q', 0, 'Water')
-                h_g = CP.PropsSI('H', 'P', pressure_Pa, 'Q', 1, 'Water')
+                sat_liquid, sat_vapor, _ = _water_states()
+                sat_liquid.update(CP.PQ_INPUTS, pressure_Pa, 0)
+                sat_vapor.update(CP.PQ_INPUTS, pressure_Pa, 1)
+                h_f = sat_liquid.hmass()
+                h_g = sat_vapor.hmass()
 
                 if h_f <= enthalpy_Jkg <= h_g:
                     quality = (enthalpy_Jkg - h_f) / (h_g - h_f)
-                    T_sat = CP.PropsSI('T', 'P', pressure_Pa, 'Q', 0, 'Water')
-                    rho_f = CP.PropsSI('D', 'P', pressure_Pa, 'Q', 0, 'Water')
-                    rho_g = CP.PropsSI('D', 'P', pressure_Pa, 'Q', 1, 'Water')
-                    mu_f = CP.PropsSI('V', 'P', pressure_Pa, 'Q', 0, 'Water')
-                    mu_g = CP.PropsSI('V', 'P', pressure_Pa, 'Q', 1, 'Water')
+                    T_sat = sat_liquid.T()
+                    rho_f = sat_liquid.rhomass()
+                    rho_g = sat_vapor.rhomass()
+                    mu_f = sat_liquid.viscosity()
+                    mu_g = sat_vapor.viscosity()
 
                     density, viscosity, _ = _two_phase_properties(
                         quality, rho_f, rho_g, mu_f, mu_g)
@@ -582,41 +641,20 @@ def fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props=None):
                                         density, viscosity, quality)
                 else:
                     # Single-phase subcritical
-                    temperature = CP.PropsSI('T', 'P', pressure_Pa, 'H',
-                                             enthalpy_Jkg, 'Water')
-                    density = CP.PropsSI('D', 'P', pressure_Pa, 'H',
-                                         enthalpy_Jkg, 'Water')
-                    viscosity = CP.PropsSI('V', 'P', pressure_Pa, 'H',
-                                           enthalpy_Jkg, 'Water')
-                    sound_speed = CP.PropsSI('A', 'P', pressure_Pa, 'H',
-                                             enthalpy_Jkg, 'Water')
+                    temperature, density, viscosity, sound_speed = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
                     return _make_result(
                         _classify_single_phase(density), temperature,
                         density, viscosity, np.nan, sound_speed)
 
             except Exception:
                 # Saturation lookup failed; try direct P-H
-                temperature = CP.PropsSI('T', 'P', pressure_Pa, 'H',
-                                         enthalpy_Jkg, 'Water')
-                density = CP.PropsSI('D', 'P', pressure_Pa, 'H',
-                                     enthalpy_Jkg, 'Water')
-                viscosity = CP.PropsSI('V', 'P', pressure_Pa, 'H',
-                                       enthalpy_Jkg, 'Water')
-                sound_speed = CP.PropsSI('A', 'P', pressure_Pa, 'H',
-                                         enthalpy_Jkg, 'Water')
+                temperature, density, viscosity, sound_speed = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
                 return _make_result(
                     _classify_single_phase(density), temperature,
                     density, viscosity, np.nan, sound_speed)
         else:
             # P >= P_crit: single-phase, classify by density
-            temperature = CP.PropsSI('T', 'P', pressure_Pa, 'H',
-                                     enthalpy_Jkg, 'Water')
-            density = CP.PropsSI('D', 'P', pressure_Pa, 'H',
-                                 enthalpy_Jkg, 'Water')
-            viscosity = CP.PropsSI('V', 'P', pressure_Pa, 'H',
-                                   enthalpy_Jkg, 'Water')
-            sound_speed = CP.PropsSI('A', 'P', pressure_Pa, 'H',
-                                     enthalpy_Jkg, 'Water')
+            temperature, density, viscosity, sound_speed = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
             return _make_result(
                 _classify_single_phase(density), temperature,
                 density, viscosity, np.nan, sound_speed)

@@ -59,7 +59,7 @@ import CoolProp.CoolProp as CP
 
 from .. import power_cycle
 from ..wellbore_physics import (DEFAULT_WELL_PARAMS, GRAVITY, P_CRIT_MPA,
-                                T_CRIT_K, fluid_properties_Ph,
+                                T_CRIT_K, _water_states, fluid_properties_Ph,
                                 wellbore_simulate)
 
 
@@ -130,7 +130,9 @@ def saturation_pressure_MPa(T_C):
     T_K = float(T_C) + 273.15
     if T_K >= T_CRIT_K:
         return P_CRIT_MPA
-    return CP.PropsSI('P', 'T', T_K, 'Q', 0, 'Water') / 1e6
+    saturated_liquid = _water_states()[0]
+    saturated_liquid.update(CP.QT_INPUTS, 0, T_K)
+    return saturated_liquid.p() / 1e6
 
 
 def wellhead_state(P_MPa, h_MJkg):
