@@ -283,6 +283,7 @@ import warnings
 
 import numpy as np
 import CoolProp.CoolProp as CP
+from scipy.optimize import brentq
 
 from .wellbore_physics import (
     wellbore_simulate,
@@ -639,6 +640,17 @@ def bottomhole_pressure(mass_flow_rate, P_reservoir_MPa, T_reservoir_C,
         4. Update T_current = T_feedzone
         5. Repeat until |T_new - T_old| < 1 C (typically 2-3 iters)
 
+    A pass evaluates the drawdown at a feedzone temperature the
+    iteration has not yet cooled to. At high flow, where the uncooled
+    rho/mu is much lower than at the feedzone, a pass can overshoot
+    to P_bh <= 0, and the passes can oscillate between a hot, low-P_bh
+    state and a cool, high-P_bh one instead of converging. In either
+    case the function finds the state the iteration would converge to
+    directly: the root of P_res - dP(T_feedzone(P_bh)) - P_bh on
+    [0.5 MPa, P_res], 0.5 MPa being the lowest bottomhole pressure
+    coupled_model() accepts. Results of passes that converge are
+    unchanged.
+
     Parameters
     ----------
     mass_flow_rate : float
@@ -677,6 +689,11 @@ def bottomhole_pressure(mass_flow_rate, P_reservoir_MPa, T_reservoir_C,
 
         P_bh = P_reservoir_MPa - dP
 
+        if P_bh <= 0:
+            return _bottomhole_pressure_by_root(
+                mass_flow_rate, P_reservoir_MPa, h_res,
+                reservoir_params, well_params)
+
         # Feedzone state from isenthalpic expansion (P-h lookup)
         fz = fluid_properties_Ph(P_bh, h_res)
         T_fz_C = fz['temperature_K'] - 273.15
@@ -685,12 +702,57 @@ def bottomhole_pressure(mass_flow_rate, P_reservoir_MPa, T_reservoir_C,
             break
 
         T_current_C = T_fz_C
+    else:
+        return _bottomhole_pressure_by_root(
+            mass_flow_rate, P_reservoir_MPa, h_res,
+            reservoir_params, well_params)
 
     return {
         'P_bh_MPa': P_bh,
         'h_feedzone_Jkg': h_res,
         'T_feedzone_C': T_fz_C,
         'dP_reservoir_MPa': dP,
+    }
+
+
+# Lowest bottomhole pressure coupled_model() accepts.
+P_BH_MIN_MPA = 0.5
+
+
+def _bottomhole_pressure_by_root(mass_flow_rate, P_reservoir_MPa, h_res,
+                                 reservoir_params, well_params):
+    """
+    The state bottomhole_pressure()'s iteration converges to, found as
+    the root of P_res - dP(T_feedzone(P_bh)) - P_bh on
+    [P_BH_MIN_MPA, P_res], for flows where a pass of that iteration
+    overshoots to P_bh <= 0 or the passes do not converge. At P_res
+    the residual is minus the drawdown at the reservoir temperature,
+    so a root exists when the residual is positive at P_BH_MIN_MPA.
+    When it is not, no bottomhole pressure the model accepts carries
+    this flow and ValueError is raised.
+    """
+    def feedzone_temperature_C(P_bh):
+        return fluid_properties_Ph(P_bh, h_res)['temperature_K'] - 273.15
+
+    def residual(P_bh):
+        dP = darcy_pressure_drop(
+            mass_flow_rate, P_reservoir_MPa, feedzone_temperature_C(P_bh),
+            reservoir_params, well_params)
+        return P_reservoir_MPa - dP - P_bh
+
+    if P_reservoir_MPa <= P_BH_MIN_MPA or residual(P_BH_MIN_MPA) <= 0:
+        raise ValueError(
+            f'No bottomhole pressure from {P_BH_MIN_MPA} MPa to the '
+            f'reservoir pressure ({P_reservoir_MPa:.3f} MPa) balances the '
+            f'Darcy drawdown at {mass_flow_rate:.3f} kg/s: the flow is '
+            f'beyond the inflow capacity.')
+
+    P_bh = brentq(residual, P_BH_MIN_MPA, P_reservoir_MPa, xtol=1e-9)
+    return {
+        'P_bh_MPa': P_bh,
+        'h_feedzone_Jkg': h_res,
+        'T_feedzone_C': feedzone_temperature_C(P_bh),
+        'dP_reservoir_MPa': P_reservoir_MPa - P_bh,
     }
 
 
