@@ -106,12 +106,15 @@ Results are cached as `.pkl` files to avoid rerunning simulations. Delete the ca
 production wellbore model (`Production Wellbore Model, 2`) runs the coupled
 inflow–wellbore model through the `superhot_wellbore.client` package alongside any
 GEOPHIRES thermal reservoir model, and then applies its own surface plant and
-economics. Install this package (from this branch) alongside GEOPHIRES and set the
-parameter in the input file; see `example_SHR-4.txt` in the GEOPHIRES examples and
-the `geophires_x.CoupledWellBores` docstring for the parameter mapping.
+economics. GEOPHIRES versions that include the model install this package as a
+dependency, pinned to the release tag in their `setup.py`. Set the parameter in the
+input file; see `example_SHR-4.txt` in the GEOPHIRES examples and the
+`geophires_x.CoupledWellBores` docstring for the parameter mapping.
+
+To install the latest release on its own:
 
 ```bash
-pip install git+https://github.com/softwareengineerprogrammer/superhot-wellbore.git@geophires-client
+pip install git+https://github.com/softwareengineerprogrammer/superhot-wellbore.git@v1.1.0
 ```
 
 The client also runs the package's power cycle (`power_cycle.py`) at every
@@ -230,6 +233,22 @@ and take noticeably longer:
 pytest -m "not slow"   # fast checks only
 pytest -m slow         # coupled-model solves
 ```
+
+GitHub Actions runs the full suite on Python 3.8 to 3.13 for every push and pull
+request.
+
+## Releases
+
+Releases are tagged `vX.Y.Z`. To make one, run the tests, then:
+
+```bash
+bumpversion minor   # or patch
+git push --follow-tags
+```
+
+`bumpversion` (`pip install bumpversion`) updates the version in `pyproject.toml` and the
+install command above, commits, and tags the commit. Then update the tag in
+GEOPHIRES's `setup.py` and regenerate its `example_SHR-4`, `-5` and `-6` outputs.
 
 ## Citation
 
