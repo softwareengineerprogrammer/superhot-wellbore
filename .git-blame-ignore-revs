@@ -1,0 +1,5 @@
+# Mechanical reformats that git blame should skip.
+# Use with: git config blame.ignoreRevsFile .git-blame-ignore-revs (GitHub reads this file on its own)
+
+# Apply ruff fixes and formatting to the client and tests
+db80692e6df0f192e3769d075382279e6163c6c8
