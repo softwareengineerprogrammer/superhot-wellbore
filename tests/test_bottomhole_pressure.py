@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Bottomhole Pressure
 ===================
@@ -41,21 +40,22 @@ def _passes(mdot, P_res, T_res, max_passes=3):
 
 def _residual(mdot, P_res, bh):
     """P_res - dP(T_feedzone) - P_bh, zero at the fixed point."""
-    dP = core.darcy_pressure_drop(
-        mdot, P_res, bh['T_feedzone_C'], RESERVOIR, WELL)
+    dP = core.darcy_pressure_drop(mdot, P_res, bh['T_feedzone_C'], RESERVOIR, WELL)
     return P_res - dP - bh['P_bh_MPa']
 
 
-@pytest.mark.parametrize('mdot, P_res, T_res', [
-    (40.0, 30.0, 300.0),  # liquid: one pass
-    (40.0, 25.0, 400.0),  # superhot: three passes
-])
+@pytest.mark.parametrize(
+    'mdot, P_res, T_res',
+    [
+        (40.0, 30.0, 300.0),  # liquid: one pass
+        (40.0, 25.0, 400.0),  # superhot: three passes
+    ],
+)
 def test_converging_passes_are_unchanged(mdot, P_res, T_res):
     expected = _passes(mdot, P_res, T_res)
     assert expected is not None
     bh = core.bottomhole_pressure(mdot, P_res, T_res, RESERVOIR, WELL)
-    assert (bh['P_bh_MPa'], bh['T_feedzone_C'],
-            bh['dP_reservoir_MPa']) == expected
+    assert (bh['P_bh_MPa'], bh['T_feedzone_C'], bh['dP_reservoir_MPa']) == expected
 
 
 def test_oscillating_passes_give_the_fixed_point():
@@ -73,8 +73,7 @@ def test_overshooting_first_pass_gives_the_fixed_point():
     # The drawdown at the uncooled reservoir temperature is larger than
     # the reservoir pressure, so the first pass gives P_bh < 0.
     mdot, P_res, T_res = 42.17, 20.0, 450.0
-    assert core.darcy_pressure_drop(
-        mdot, P_res, T_res, RESERVOIR, WELL) > P_res
+    assert core.darcy_pressure_drop(mdot, P_res, T_res, RESERVOIR, WELL) > P_res
     bh = core.bottomhole_pressure(mdot, P_res, T_res, RESERVOIR, WELL)
     assert bh['P_bh_MPa'] > core.P_BH_MIN_MPA
     assert _residual(mdot, P_res, bh) == pytest.approx(0.0, abs=1e-6)

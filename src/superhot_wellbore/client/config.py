@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Client Configuration for the GEOPHIRES Integration
 ===================================================
@@ -66,7 +65,6 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-
 # ====================================================================
 # DEFAULTS
 # ====================================================================
@@ -79,8 +77,7 @@ DEFAULT_PLANT_LIFETIME_YR = 30
 DEFAULT_TIMESTEPS_PER_YEAR = 4
 
 # Decline modes recognised by DeclineConfig
-DECLINE_MODES = ('none', 'linear_percent', 'linear_absolute',
-                 'exponential', 'explicit')
+DECLINE_MODES = ('none', 'linear_percent', 'linear_absolute', 'exponential', 'explicit')
 
 # Rock temperature profile modes recognised by RockTemperatureConfig
 ROCK_TEMPERATURE_MODES = ('linear', 'boiling', 'user')
@@ -96,8 +93,7 @@ INFLOW_MODES = ('darcy', 'prescribed')
 
 # Fluid-property models of the Darcy inflow (ReservoirConfig.
 # inflow_properties); the same tuple as reservoir.INFLOW_PROPERTY_MODELS
-INFLOW_PROPERTY_MODES = ('upstream', 'pseudo_pressure',
-                         'pseudo_pressure_isothermal')
+INFLOW_PROPERTY_MODES = ('upstream', 'pseudo_pressure', 'pseudo_pressure_isothermal')
 
 # Production pump modes recognised by PumpConfig
 PUMP_MODES = ('never', 'auto', 'always')
@@ -114,6 +110,7 @@ DEFAULT_PUMP_NPSH_MARGIN_MPA = 0.3447
 # SECTION HELPERS
 # ====================================================================
 
+
 def _from_dict(cls, data):
     """
     Build a configuration dataclass from a plain dict.
@@ -127,19 +124,15 @@ def _from_dict(cls, data):
     if isinstance(data, cls):
         return data
     if not isinstance(data, dict):
-        raise ValueError(f'{cls.__name__} must be given as a mapping, '
-                         f'got {type(data).__name__}')
+        raise ValueError(f'{cls.__name__} must be given as a mapping, got {type(data).__name__}')
     known = {f.name for f in dataclasses.fields(cls)}
     unknown = sorted(set(data) - known)
     if unknown:
-        raise ValueError(f'Unknown {cls.__name__} key(s): '
-                         f'{", ".join(unknown)}. '
-                         f'Valid keys: {", ".join(sorted(known))}')
+        raise ValueError(f'Unknown {cls.__name__} key(s): {", ".join(unknown)}. Valid keys: {", ".join(sorted(known))}')
     return cls(**data)
 
 
-def _decline_series(mode, rate_per_year, table, times_yr,
-                    initial_value, floor, label):
+def _decline_series(mode, rate_per_year, table, times_yr, initial_value, floor, label):
     """
     Evaluate a decline law on a time vector.
 
@@ -180,17 +173,14 @@ def _decline_series(mode, rate_per_year, table, times_yr,
         values = initial_value * np.exp(-rate_per_year * t)
     elif mode == 'explicit':
         if not table:
-            raise ValueError(f"{label} decline mode 'explicit' requires "
-                             f'a [[time_yr, value], ...] table')
+            raise ValueError(f"{label} decline mode 'explicit' requires a [[time_yr, value], ...] table")
         arr = np.asarray(table, dtype=float)
         if arr.ndim != 2 or arr.shape[1] != 2:
-            raise ValueError(f'{label} decline table must be a list of '
-                             f'[time_yr, value] pairs')
+            raise ValueError(f'{label} decline table must be a list of [time_yr, value] pairs')
         order = np.argsort(arr[:, 0])
         values = np.interp(t, arr[order, 0], arr[order, 1])
     else:
-        raise ValueError(f'Unknown {label} decline mode {mode!r}. '
-                         f'Valid modes: {", ".join(DECLINE_MODES)}')
+        raise ValueError(f'Unknown {label} decline mode {mode!r}. Valid modes: {", ".join(DECLINE_MODES)}')
 
     return np.maximum(values, float(floor))
 
@@ -217,8 +207,7 @@ def _profile_table(table, n_columns, label):
         return None
     arr = np.asarray(table, dtype=float)
     if arr.ndim != 2 or arr.shape[1] != n_columns or arr.shape[0] == 0:
-        raise ValueError(f'{label} must be a non-empty list of rows '
-                         f'with {n_columns} numbers each')
+        raise ValueError(f'{label} must be a non-empty list of rows with {n_columns} numbers each')
     if not np.all(np.isfinite(arr)):
         raise ValueError(f'{label} must contain only finite numbers')
     return arr[np.argsort(arr[:, 0])]
@@ -235,6 +224,7 @@ def _table_varies(table, n_columns, label):
 # ====================================================================
 # CONFIGURATION SECTIONS
 # ====================================================================
+
 
 @dataclass
 class ReservoirConfig:
@@ -301,9 +291,11 @@ class ReservoirConfig:
             plus either 'transmissivity_md_m' or 'permeability_md' and
             'thickness_m'.
         """
-        params = {'drainage_radius_m': self.drainage_radius_m,
-                  'inflow_properties': self.inflow_properties,
-                  'skin': self.skin}
+        params = {
+            'drainage_radius_m': self.drainage_radius_m,
+            'inflow_properties': self.inflow_properties,
+            'skin': self.skin,
+        }
         if self.transmissivity_md_m is not None:
             params['transmissivity_md_m'] = self.transmissivity_md_m
         else:
@@ -320,20 +312,17 @@ class ReservoirConfig:
         if self.drainage_radius_m <= 0:
             raise ValueError('drainage_radius_m must be positive')
         if self.inflow not in INFLOW_MODES:
-            raise ValueError(
-                f'Unknown inflow mode {self.inflow!r}. Valid modes: '
-                f'{", ".join(INFLOW_MODES)}')
+            raise ValueError(f'Unknown inflow mode {self.inflow!r}. Valid modes: {", ".join(INFLOW_MODES)}')
         if self.inflow_properties not in INFLOW_PROPERTY_MODES:
             raise ValueError(
                 f'Unknown inflow_properties {self.inflow_properties!r}. '
-                f'Valid models: {", ".join(INFLOW_PROPERTY_MODES)}')
+                f'Valid models: {", ".join(INFLOW_PROPERTY_MODES)}'
+            )
         if not np.isfinite(self.skin):
             raise ValueError('skin must be finite')
         if self.inflow == 'darcy' and self.transmissivity_md_m is None:
             if self.permeability_md is None or self.thickness_m is None:
-                raise ValueError(
-                    'Provide either transmissivity_md_m, or both '
-                    'permeability_md and thickness_m')
+                raise ValueError('Provide either transmissivity_md_m, or both permeability_md and thickness_m')
 
 
 @dataclass
@@ -411,13 +400,14 @@ class WellConfig:
             raise ValueError(
                 f'delta_z_m must be a whole number of metres, got '
                 f'{self.delta_z_m!r}; the wellbore model marches the '
-                f'well on an integer depth grid')
-        if (self.depth_m is not None
-                and abs(self.depth_m - round(self.depth_m)) > 1e-9):
+                f'well on an integer depth grid'
+            )
+        if self.depth_m is not None and abs(self.depth_m - round(self.depth_m)) > 1e-9:
             raise ValueError(
                 f'depth_m must be a whole number of metres, got '
                 f'{self.depth_m!r}; the wellbore model marches the '
-                f'well on an integer depth grid')
+                f'well on an integer depth grid'
+            )
         if self.roughness_m < 0:
             raise ValueError('roughness_m must not be negative')
         if self.heat_loss_factor < 0:
@@ -453,11 +443,10 @@ class RockTemperatureConfig:
         """Raise ValueError if the section is inconsistent."""
         if self.mode not in ROCK_TEMPERATURE_MODES:
             raise ValueError(
-                f'Unknown rock temperature mode {self.mode!r}. Valid '
-                f'modes: {", ".join(ROCK_TEMPERATURE_MODES)}')
+                f'Unknown rock temperature mode {self.mode!r}. Valid modes: {", ".join(ROCK_TEMPERATURE_MODES)}'
+            )
         if self.mode == 'user' and not self.profile_C:
-            raise ValueError("rock temperature mode 'user' requires "
-                             'profile_C')
+            raise ValueError("rock temperature mode 'user' requires profile_C")
 
     def user_profile(self):
         """Return profile_C with float keys, or None."""
@@ -502,19 +491,14 @@ class OperatingConfig:
     def validate(self):
         """Raise ValueError if the section is inconsistent."""
         if self.control not in CONTROL_MODES:
-            raise ValueError(
-                f'Unknown control mode {self.control!r}. Valid modes: '
-                f'{", ".join(CONTROL_MODES)}')
+            raise ValueError(f'Unknown control mode {self.control!r}. Valid modes: {", ".join(CONTROL_MODES)}')
         if self.control == 'whp' and self.target_whp_MPa <= 0:
             raise ValueError('target_whp_MPa must be positive')
         if self.control == 'flow':
             if self.mass_flow_kgs is None or self.mass_flow_kgs <= 0:
-                raise ValueError("control 'flow' requires a positive "
-                                 'mass_flow_kgs')
+                raise ValueError("control 'flow' requires a positive mass_flow_kgs")
         if self.hold not in HOLD_MODES:
-            raise ValueError(
-                f'Unknown hold mode {self.hold!r}. Valid modes: '
-                f'{", ".join(HOLD_MODES)}')
+            raise ValueError(f'Unknown hold mode {self.hold!r}. Valid modes: {", ".join(HOLD_MODES)}')
 
 
 @dataclass
@@ -573,19 +557,27 @@ class DeclineConfig:
 
     def temperatures_C(self, times_yr, T_initial_C):
         """Reservoir temperature [C] at each time in times_yr."""
-        return _decline_series(self.temperature_mode,
-                               self.temperature_rate_per_year,
-                               self.temperature_profile,
-                               times_yr, T_initial_C,
-                               self.min_temperature_C, 'temperature')
+        return _decline_series(
+            self.temperature_mode,
+            self.temperature_rate_per_year,
+            self.temperature_profile,
+            times_yr,
+            T_initial_C,
+            self.min_temperature_C,
+            'temperature',
+        )
 
     def pressures_MPa(self, times_yr, P_initial_MPa):
         """Reservoir pressure [MPa] at each time in times_yr."""
-        return _decline_series(self.pressure_mode,
-                               self.pressure_rate_per_year,
-                               self.pressure_profile,
-                               times_yr, P_initial_MPa,
-                               self.min_pressure_MPa, 'pressure')
+        return _decline_series(
+            self.pressure_mode,
+            self.pressure_rate_per_year,
+            self.pressure_profile,
+            times_yr,
+            P_initial_MPa,
+            self.min_pressure_MPa,
+            'pressure',
+        )
 
     def feedzone_states(self, times_yr):
         """
@@ -597,13 +589,11 @@ class DeclineConfig:
             Feedzone pressure [MPa] and enthalpy [MJ/kg] at each time,
             or None when no feedzone_profile is given.
         """
-        table = _profile_table(self.feedzone_profile, 3,
-                               'feedzone_profile')
+        table = _profile_table(self.feedzone_profile, 3, 'feedzone_profile')
         if table is None:
             return None
         t = np.asarray(times_yr, dtype=float)
-        return (np.interp(t, table[:, 0], table[:, 1]),
-                np.interp(t, table[:, 0], table[:, 2]))
+        return (np.interp(t, table[:, 0], table[:, 1]), np.interp(t, table[:, 0], table[:, 2]))
 
     def mass_flows_kgs(self, times_yr, default_kgs=None):
         """
@@ -616,8 +606,7 @@ class DeclineConfig:
             constant default_kgs when there is no table, or None when
             neither is given.
         """
-        table = _profile_table(self.mass_flow_profile, 2,
-                               'mass_flow_profile')
+        table = _profile_table(self.mass_flow_profile, 2, 'mass_flow_profile')
         t = np.asarray(times_yr, dtype=float)
         if table is None:
             if default_kgs is None:
@@ -633,41 +622,32 @@ class DeclineConfig:
         prescribed feedzone state nor the prescribed flow rate
         changes between the rows of its table.
         """
-        return (self.temperature_mode == 'none'
-                and self.pressure_mode == 'none'
-                and not _table_varies(self.feedzone_profile, 3,
-                                      'feedzone_profile')
-                and not _table_varies(self.mass_flow_profile, 2,
-                                      'mass_flow_profile'))
+        return (
+            self.temperature_mode == 'none'
+            and self.pressure_mode == 'none'
+            and not _table_varies(self.feedzone_profile, 3, 'feedzone_profile')
+            and not _table_varies(self.mass_flow_profile, 2, 'mass_flow_profile')
+        )
 
     def validate(self):
         """Raise ValueError if the section is inconsistent."""
-        for mode, label in ((self.temperature_mode, 'temperature'),
-                            (self.pressure_mode, 'pressure')):
+        for mode, label in ((self.temperature_mode, 'temperature'), (self.pressure_mode, 'pressure')):
             if mode not in DECLINE_MODES:
-                raise ValueError(
-                    f'Unknown {label} decline mode {mode!r}. Valid '
-                    f'modes: {", ".join(DECLINE_MODES)}')
+                raise ValueError(f'Unknown {label} decline mode {mode!r}. Valid modes: {", ".join(DECLINE_MODES)}')
         if self.temperature_mode == 'explicit' and not self.temperature_profile:
-            raise ValueError("temperature_mode 'explicit' requires "
-                             'temperature_profile')
+            raise ValueError("temperature_mode 'explicit' requires temperature_profile")
         if self.pressure_mode == 'explicit' and not self.pressure_profile:
-            raise ValueError("pressure_mode 'explicit' requires "
-                             'pressure_profile')
+            raise ValueError("pressure_mode 'explicit' requires pressure_profile")
         if self.min_temperature_C <= 0:
             raise ValueError('min_temperature_C must be positive')
         if self.min_pressure_MPa <= 0:
             raise ValueError('min_pressure_MPa must be positive')
-        feedzone = _profile_table(self.feedzone_profile, 3,
-                                  'feedzone_profile')
+        feedzone = _profile_table(self.feedzone_profile, 3, 'feedzone_profile')
         if feedzone is not None and np.any(feedzone[:, 1:] <= 0):
-            raise ValueError('feedzone_profile pressures and enthalpies '
-                             'must be positive')
-        flows = _profile_table(self.mass_flow_profile, 2,
-                               'mass_flow_profile')
+            raise ValueError('feedzone_profile pressures and enthalpies must be positive')
+        flows = _profile_table(self.mass_flow_profile, 2, 'mass_flow_profile')
         if flows is not None and np.any(flows[:, 1] <= 0):
-            raise ValueError('mass_flow_profile flow rates must be '
-                             'positive')
+            raise ValueError('mass_flow_profile flow rates must be positive')
 
 
 @dataclass
@@ -688,8 +668,7 @@ class TimeConfig:
 
     def n_timesteps(self):
         """Number of points in the time vector."""
-        return max(int(round(self.timesteps_per_year
-                             * self.plant_lifetime_yr)), 2)
+        return max(int(round(self.timesteps_per_year * self.plant_lifetime_yr)), 2)
 
     def time_vector_yr(self):
         """
@@ -700,8 +679,7 @@ class TimeConfig:
         expression is used here so that a client profile can be
         assigned to Reservoir.Tresoutput element by element.
         """
-        return np.linspace(0.0, float(self.plant_lifetime_yr),
-                           self.n_timesteps())
+        return np.linspace(0.0, float(self.plant_lifetime_yr), self.n_timesteps())
 
     def time_step_yr(self):
         """Spacing of the time vector [yr]."""
@@ -818,8 +796,7 @@ class PowerCycleConfig:
 
     def validate(self):
         """Raise ValueError if the section is inconsistent."""
-        for name in ('delta_T_pinch_C', 'P_wf_MPa', 'P_condenser_MPa',
-                     'P_flash_MPa'):
+        for name in ('delta_T_pinch_C', 'P_wf_MPa', 'P_condenser_MPa', 'P_flash_MPa'):
             if getattr(self, name) <= 0:
                 raise ValueError(f'{name} must be positive')
         if not 0 < self.eta_turbine_dry <= 1:
@@ -896,32 +873,28 @@ class PumpConfig:
     def validate(self):
         """Raise ValueError if the section is inconsistent."""
         if self.mode not in PUMP_MODES:
-            raise ValueError(
-                f'Unknown pump mode {self.mode!r}. Valid modes: '
-                f'{", ".join(PUMP_MODES)}')
+            raise ValueError(f'Unknown pump mode {self.mode!r}. Valid modes: {", ".join(PUMP_MODES)}')
         if self.envelope not in PUMP_ENVELOPES:
             raise ValueError(
-                f'Unknown pump envelope policy {self.envelope!r}. '
-                f'Valid policies: {", ".join(PUMP_ENVELOPES)}')
+                f'Unknown pump envelope policy {self.envelope!r}. Valid policies: {", ".join(PUMP_ENVELOPES)}'
+            )
         if not 0 < self.efficiency <= 1:
             raise ValueError('efficiency must be in (0, 1]')
         if self.npsh_margin_MPa < 0:
             raise ValueError('npsh_margin_MPa must not be negative')
         if self.min_self_flow_whp_MPa < 0:
-            raise ValueError('min_self_flow_whp_MPa must not be '
-                             'negative')
-        for name in ('max_depth_m', 'max_intake_temperature_C',
-                     'tolerance_MPa', 'max_dP_MPa'):
+            raise ValueError('min_self_flow_whp_MPa must not be negative')
+        for name in ('max_depth_m', 'max_intake_temperature_C', 'tolerance_MPa', 'max_dP_MPa'):
             if getattr(self, name) <= 0:
                 raise ValueError(f'{name} must be positive')
         if self.target_whp_MPa is not None and self.target_whp_MPa <= 0:
-            raise ValueError('target_whp_MPa must be positive when '
-                             'provided')
+            raise ValueError('target_whp_MPa must be positive when provided')
 
 
 # ====================================================================
 # TOP-LEVEL REQUEST
 # ====================================================================
+
 
 @dataclass
 class CoupledWellboreRequest:
@@ -936,8 +909,7 @@ class CoupledWellboreRequest:
     name: str = 'well'
     reservoir: ReservoirConfig = field(default_factory=ReservoirConfig)
     well: WellConfig = field(default_factory=WellConfig)
-    rock_temperature: RockTemperatureConfig = field(
-        default_factory=RockTemperatureConfig)
+    rock_temperature: RockTemperatureConfig = field(default_factory=RockTemperatureConfig)
     operating: OperatingConfig = field(default_factory=OperatingConfig)
     decline: DeclineConfig = field(default_factory=DeclineConfig)
     time: TimeConfig = field(default_factory=TimeConfig)
@@ -963,21 +935,19 @@ class CoupledWellboreRequest:
         sections = {f.name for f in dataclasses.fields(cls)}
         unknown = sorted(set(data) - sections)
         if unknown:
-            raise ValueError(f'Unknown request section(s): '
-                             f'{", ".join(unknown)}. Valid sections: '
-                             f'{", ".join(sorted(sections))}')
+            raise ValueError(
+                f'Unknown request section(s): {", ".join(unknown)}. Valid sections: {", ".join(sorted(sections))}'
+            )
         return cls(
             name=data.get('name', 'well'),
             reservoir=_from_dict(ReservoirConfig, data.get('reservoir')),
             well=_from_dict(WellConfig, data.get('well')),
-            rock_temperature=_from_dict(RockTemperatureConfig,
-                                        data.get('rock_temperature')),
+            rock_temperature=_from_dict(RockTemperatureConfig, data.get('rock_temperature')),
             operating=_from_dict(OperatingConfig, data.get('operating')),
             decline=_from_dict(DeclineConfig, data.get('decline')),
             time=_from_dict(TimeConfig, data.get('time')),
             solver=_from_dict(SolverConfig, data.get('solver')),
-            power_cycle=_from_dict(PowerCycleConfig,
-                                   data.get('power_cycle')),
+            power_cycle=_from_dict(PowerCycleConfig, data.get('power_cycle')),
             pump=_from_dict(PumpConfig, data.get('pump')),
         )
 
@@ -1015,12 +985,10 @@ class CoupledWellboreRequest:
                     "inflow 'prescribed' requires operating.control "
                     "'flow': without the Darcy model there is no "
                     'inflow relation to solve a wellhead pressure '
-                    'against')
+                    'against'
+                )
             if not self.decline.feedzone_profile:
-                raise ValueError("inflow 'prescribed' requires "
-                                 'decline.feedzone_profile')
-        if (self.decline.mass_flow_profile
-                and self.operating.control != 'flow'):
-            raise ValueError("decline.mass_flow_profile requires "
-                             "operating.control 'flow'")
+                raise ValueError("inflow 'prescribed' requires decline.feedzone_profile")
+        if self.decline.mass_flow_profile and self.operating.control != 'flow':
+            raise ValueError("decline.mass_flow_profile requires operating.control 'flow'")
         return self

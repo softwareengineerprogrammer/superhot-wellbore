@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Production Pump Stage
 =====================
@@ -54,38 +53,57 @@ unchanged, plus additive pump keys (see solve_pumped_state).
 Author: superhot-wellbore GEOPHIRES client
 """
 
-import numpy as np
 import CoolProp.CoolProp as CP
+import numpy as np
 
 from .. import power_cycle
-from ..wellbore_physics import (DEFAULT_WELL_PARAMS, GRAVITY, P_CRIT_MPA,
-                                T_CRIT_K, _water_states, fluid_properties_Ph,
-                                wellbore_simulate)
-
+from ..wellbore_physics import (
+    DEFAULT_WELL_PARAMS,
+    GRAVITY,
+    P_CRIT_MPA,
+    T_CRIT_K,
+    _water_states,
+    fluid_properties_Ph,
+    wellbore_simulate,
+)
 
 # ====================================================================
 # CONSTANTS
 # ====================================================================
 
 #: Flags a pumped solve can report (subset appears in pump_flags)
-PUMP_FLAGS = ('temperature_limit', 'depth_limit', 'self_flow_below_floor',
-              'two_phase_at_sandface', 'pump_outside_envelope',
-              'no_liquid_intake',
-              # raised by the client, not here: a prescribed-flow march
-              # reached the local sound speed, so the wellhead values
-              # above the choke point are approximate
-              'choked_flow')
+PUMP_FLAGS = (
+    'temperature_limit',
+    'depth_limit',
+    'self_flow_below_floor',
+    'two_phase_at_sandface',
+    'pump_outside_envelope',
+    'no_liquid_intake',
+    # raised by the client, not here: a prescribed-flow march
+    # reached the local sound speed, so the wellhead values
+    # above the choke point are approximate
+    'choked_flow',
+)
 
 #: Wellhead phase labels
-WELLHEAD_PHASES = ('single_phase_liquid', 'two_phase',
-                   'single_phase_vapor', 'supercritical')
+WELLHEAD_PHASES = ('single_phase_liquid', 'two_phase', 'single_phase_vapor', 'supercritical')
 
 #: Additive keys of the dict returned by solve_pumped_state
-PUMP_RESULT_KEYS = ('pumped', 'pump_depth_m', 'P_pump_intake_MPa',
-                    'T_pump_intake_C', 'dP_pump_MPa', 'pump_power_MWe',
-                    'self_flow_whp_MPa', 'self_flowing', 'wellhead_phase',
-                    'wellhead_quality', 'dry_steam_work_MJkg', 'pump_flags',
-                    'message')
+PUMP_RESULT_KEYS = (
+    'pumped',
+    'pump_depth_m',
+    'P_pump_intake_MPa',
+    'T_pump_intake_C',
+    'dP_pump_MPa',
+    'pump_power_MWe',
+    'self_flow_whp_MPa',
+    'self_flowing',
+    'wellhead_phase',
+    'wellhead_quality',
+    'dry_steam_work_MJkg',
+    'pump_flags',
+    'message',
+)
 
 
 def pump_result_defaults():
@@ -118,6 +136,7 @@ _MAX_PUMP_ITERATIONS = 40
 # ====================================================================
 # THERMODYNAMIC HELPERS
 # ====================================================================
+
 
 def saturation_pressure_MPa(T_C):
     """
@@ -156,15 +175,14 @@ def wellhead_state(P_MPa, h_MJkg):
         return phase, float(props['saturation'])
     if phase not in WELLHEAD_PHASES:
         # 'held_from_previous' after an EOS failure: classify by density
-        phase = ('single_phase_liquid'
-                 if props['density_kgm3'] >= 322.0
-                 else 'single_phase_vapor')
+        phase = 'single_phase_liquid' if props['density_kgm3'] >= 322.0 else 'single_phase_vapor'
     return phase, np.nan
 
 
 # ====================================================================
 # MARCH HELPERS
 # ====================================================================
+
 
 def _well_params(well_params):
     """Merged well parameters, as wellbore_simulate() sees them."""
@@ -185,8 +203,7 @@ def _march(P_MPa, h_Jkg, mdot, rock_temperatures, well_params):
         reservoir.coupled_model() stores under 'profiles'), whether
         the march reached the surface, and the choked flag.
     """
-    *profiles_list, choked = wellbore_simulate(
-        P_MPa, h_Jkg, mdot, rock_temperatures, well_params)
+    *profiles_list, choked = wellbore_simulate(P_MPa, h_Jkg, mdot, rock_temperatures, well_params)
     profiles = tuple(profiles_list)
     # The same rule as reservoir.coupled_model(): only a march that
     # ends at depth 0 reached the surface.
@@ -220,21 +237,20 @@ def _find_intake(profiles, npsh_margin_MPa):
         h_Jkg = enthalpy_profile[index][1] * 1e6
         props = fluid_properties_Ph(P, h_Jkg)
         T_C = props['temperature_K'] - 273.15
-        liquid = (props['phase'] == 'single_phase_liquid'
-                  and P >= saturation_pressure_MPa(T_C) + npsh_margin_MPa)
+        liquid = props['phase'] == 'single_phase_liquid' and P >= saturation_pressure_MPa(T_C) + npsh_margin_MPa
         if not liquid:
             break
         intake = (index, float(depth), float(P), float(T_C))
 
     if intake is None:
-        return None, np.nan, np.nan, np.nan, ['no_liquid_intake',
-                                              'two_phase_at_sandface']
+        return None, np.nan, np.nan, np.nan, ['no_liquid_intake', 'two_phase_at_sandface']
     return intake + ([],)
 
 
 # ====================================================================
 # RESULT ASSEMBLY
 # ====================================================================
+
 
 def _pump_is_required(pump_cfg, reached):
     """
@@ -252,18 +268,22 @@ def _fail_dict(mdot, choked=False):
     """The failure dict of reservoir.coupled_model(), plus pump keys."""
     result = {
         'mass_flow_kgs': mdot,
-        'whp_MPa': np.nan, 'P_bh_MPa': np.nan,
-        'h_feedzone_MJkg': np.nan, 'T_feedzone_C': np.nan,
-        'h_surface_MJkg': np.nan, 'T_surface_C': np.nan,
-        'dP_reservoir_MPa': np.nan, 'choked': choked,
-        'profiles': None, 'success': False,
+        'whp_MPa': np.nan,
+        'P_bh_MPa': np.nan,
+        'h_feedzone_MJkg': np.nan,
+        'T_feedzone_C': np.nan,
+        'h_surface_MJkg': np.nan,
+        'T_surface_C': np.nan,
+        'dP_reservoir_MPa': np.nan,
+        'choked': choked,
+        'profiles': None,
+        'success': False,
     }
     result.update(pump_result_defaults())
     return result
 
 
-def _unpumped_dict(mdot, P_fz_MPa, h_fz_Jkg, T_feedzone_C,
-                   dP_reservoir_MPa, profiles, reached, choked):
+def _unpumped_dict(mdot, P_fz_MPa, h_fz_Jkg, T_feedzone_C, dP_reservoir_MPa, profiles, reached, choked):
     """
     The dict reservoir.coupled_model() would return for this march.
 
@@ -304,8 +324,7 @@ def _add_wellhead_diagnostics(result, power_params):
     result['wellhead_phase'] = phase
     result['wellhead_quality'] = quality
     if np.isfinite(whp) and whp < P_CRIT_MPA:
-        result['dry_steam_work_MJkg'] = power_cycle.dry_steam_specific_work(
-            whp, power_params)
+        result['dry_steam_work_MJkg'] = power_cycle.dry_steam_specific_work(whp, power_params)
     else:
         result['dry_steam_work_MJkg'] = np.nan
     return result
@@ -315,8 +334,8 @@ def _add_wellhead_diagnostics(result, power_params):
 # PUMP PRESSURE SEARCH
 # ====================================================================
 
-def _solve_pump_pressure(evaluate, target_MPa, dP0_MPa, max_dP_MPa,
-                         tolerance_MPa, max_iterations=_MAX_PUMP_ITERATIONS):
+
+def _solve_pump_pressure(evaluate, target_MPa, dP0_MPa, max_dP_MPa, tolerance_MPa, max_iterations=_MAX_PUMP_ITERATIONS):
     """
     Pump pressure rise that brings the upper-segment WHP to the target.
 
@@ -369,8 +388,7 @@ def _solve_pump_pressure(evaluate, target_MPa, dP0_MPa, max_dP_MPa,
         # (the wellhead pressure rises one for one with the pump).
         x_new = None
         if residual is not None:
-            if (previous is not None and previous[1] is not None
-                    and previous[0] != x):
+            if previous is not None and previous[1] is not None and previous[0] != x:
                 slope = (residual - previous[1]) / (x - previous[0])
                 if slope > 0:
                     x_new = x - residual / slope
@@ -393,10 +411,19 @@ def _solve_pump_pressure(evaluate, target_MPa, dP0_MPa, max_dP_MPa,
 # PUBLIC ENTRY POINT
 # ====================================================================
 
-def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
-                       well_params, pump_cfg, P_farfield_MPa,
-                       T_feedzone_C, power_params=None,
-                       dP_reservoir_MPa=None):
+
+def solve_pumped_state(
+    P_fz_MPa,
+    h_fz_Jkg,
+    mdot,
+    rock_temperatures,
+    well_params,
+    pump_cfg,
+    P_farfield_MPa,
+    T_feedzone_C,
+    power_params=None,
+    dP_reservoir_MPa=None,
+):
     """
     Wellhead state of a prescribed flow rate, pumped when necessary.
 
@@ -468,10 +495,8 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
         return _fail_dict(mdot)
 
     # ---- 1. Unpumped march and the self-flow verdict ----------------
-    profiles, reached, choked = _march(P_fz_MPa, h_fz_Jkg, mdot,
-                                       rock_temperatures, well_params)
-    result = _unpumped_dict(mdot, P_fz_MPa, h_fz_Jkg, T_feedzone_C,
-                            dP_reservoir_MPa, profiles, reached, choked)
+    profiles, reached, choked = _march(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures, well_params)
+    result = _unpumped_dict(mdot, P_fz_MPa, h_fz_Jkg, T_feedzone_C, dP_reservoir_MPa, profiles, reached, choked)
     flags = []
     whp_self = profiles[1][-1][1] if reached else np.nan
     floor = pump_cfg.min_self_flow_whp_MPa
@@ -491,8 +516,7 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
         return result
 
     # ---- 2. Intake search on the unpumped profile -------------------
-    index, z_p, P1, T1, intake_flags = _find_intake(
-        profiles, pump_cfg.npsh_margin_MPa)
+    index, z_p, P1, T1, intake_flags = _find_intake(profiles, pump_cfg.npsh_margin_MPa)
     flags.extend(intake_flags)
     if index is None:
         result['pump_flags'] = list(flags)
@@ -502,19 +526,18 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
                 f'no liquid pump intake: the column is not single-phase '
                 f'liquid with P >= P_sat + {pump_cfg.npsh_margin_MPa:g} '
                 f'MPa at the feedzone ({P_fz_MPa:.2f} MPa, '
-                f'{T_feedzone_C:.1f} C)')
+                f'{T_feedzone_C:.1f} C)'
+            )
         return result
 
     # ---- 3. Envelope --------------------------------------------------
     violations = []
     if z_p > pump_cfg.max_depth_m:
         flags.append('depth_limit')
-        violations.append(f'intake depth {z_p:.0f} m exceeds the maximum '
-                          f'{pump_cfg.max_depth_m:g} m')
+        violations.append(f'intake depth {z_p:.0f} m exceeds the maximum {pump_cfg.max_depth_m:g} m')
     if T1 > pump_cfg.max_intake_temperature_C:
         flags.append('temperature_limit')
-        violations.append(f'intake temperature {T1:.1f} C exceeds the '
-                          f'maximum {pump_cfg.max_intake_temperature_C:g} C')
+        violations.append(f'intake temperature {T1:.1f} C exceeds the maximum {pump_cfg.max_intake_temperature_C:g} C')
     if violations:
         flags.append('pump_outside_envelope')
         if pump_cfg.envelope == 'omit' and reached:
@@ -524,15 +547,17 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
             result['pump_flags'] = list(flags)
             return result
         if _pump_is_required(pump_cfg, reached):
-            result.update({
-                'success': False, 'pumped': True,
-                'pump_depth_m': float(z_p),
-                'P_pump_intake_MPa': float(P1),
-                'T_pump_intake_C': float(T1),
-                'pump_flags': list(flags),
-                'message': ('production pump required outside the '
-                            'envelope: ' + '; '.join(violations)),
-            })
+            result.update(
+                {
+                    'success': False,
+                    'pumped': True,
+                    'pump_depth_m': float(z_p),
+                    'P_pump_intake_MPa': float(P1),
+                    'T_pump_intake_C': float(T1),
+                    'pump_flags': list(flags),
+                    'message': ('production pump required outside the envelope: ' + '; '.join(violations)),
+                }
+            )
             return result
 
     # ---- 4. Intake state and target -----------------------------------
@@ -547,8 +572,7 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
 
     # ---- 5. Pump pressure rise --------------------------------------
     z_p_int = int(round(z_p))
-    rock_segment = {depth: rock_temperatures[depth]
-                    for depth in range(0, z_p_int + delta_z, delta_z)}
+    rock_segment = {depth: rock_temperatures[depth] for depth in range(0, z_p_int + delta_z, delta_z)}
     wp_segment = dict(wp)
     wp_segment['depth_m'] = z_p_int
     segment = {}
@@ -562,8 +586,7 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
             segment['choked'] = False
             segment['surface'] = (P1 + dP, h2)
             return P1 + dP
-        seg_profiles, seg_reached, seg_choked = _march(
-            P1 + dP, h2, mdot, rock_segment, wp_segment)
+        seg_profiles, seg_reached, seg_choked = _march(P1 + dP, h2, mdot, rock_segment, wp_segment)
         if not seg_reached:
             return None
         segment['profiles'] = seg_profiles
@@ -580,28 +603,37 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
     else:
         dP0 = target + rho1 * GRAVITY * z_p / 1e6 - P1
         dP, whp, converged, n_marches = _solve_pump_pressure(
-            evaluate, target, dP0, pump_cfg.max_dP_MPa,
-            pump_cfg.tolerance_MPa)
+            evaluate, target, dP0, pump_cfg.max_dP_MPa, pump_cfg.tolerance_MPa
+        )
 
-    result.update({
-        'pumped': True,
-        'pump_depth_m': float(z_p),
-        'P_pump_intake_MPa': float(P1),
-        'T_pump_intake_C': float(T1),
-        'dP_pump_MPa': float(dP),
-        'pump_power_MWe': float(mdot * dP / (rho1 * eta)),
-        'pump_flags': list(flags),
-    })
+    result.update(
+        {
+            'pumped': True,
+            'pump_depth_m': float(z_p),
+            'P_pump_intake_MPa': float(P1),
+            'T_pump_intake_C': float(T1),
+            'dP_pump_MPa': float(dP),
+            'pump_power_MWe': float(mdot * dP / (rho1 * eta)),
+            'pump_flags': list(flags),
+        }
+    )
     if not converged or whp is None:
-        result.update({
-            'success': False,
-            'whp_MPa': np.nan, 'T_surface_C': np.nan,
-            'h_surface_MJkg': np.nan, 'wellhead_phase': '',
-            'wellhead_quality': np.nan, 'dry_steam_work_MJkg': np.nan,
-            'message': (f'pump pressure search did not converge in '
-                        f'{n_marches} marches (last dP {dP:.2f} MPa, '
-                        f'target WHP {target:.2f} MPa)'),
-        })
+        result.update(
+            {
+                'success': False,
+                'whp_MPa': np.nan,
+                'T_surface_C': np.nan,
+                'h_surface_MJkg': np.nan,
+                'wellhead_phase': '',
+                'wellhead_quality': np.nan,
+                'dry_steam_work_MJkg': np.nan,
+                'message': (
+                    f'pump pressure search did not converge in '
+                    f'{n_marches} marches (last dP {dP:.2f} MPa, '
+                    f'target WHP {target:.2f} MPa)'
+                ),
+            }
+        )
         return result
 
     # ---- 6. Assemble the pumped state ---------------------------------
@@ -610,22 +642,23 @@ def solve_pumped_state(P_fz_MPa, h_fz_Jkg, mdot, rock_temperatures,
         wellhead = fluid_properties_Ph(P_wh, h_wh_Jkg)
         T_wh = wellhead['temperature_K'] - 273.15
         h_wh_MJkg = h_wh_Jkg * 1e-6
-        stitched = tuple(list(p[:index + 1]) for p in profiles[:6])
+        stitched = tuple(list(p[: index + 1]) for p in profiles[:6])
         seg_choked = False
     else:
         seg_profiles = segment['profiles']
         P_wh, T_wh, h_wh_MJkg = _surface(seg_profiles)
-        stitched = tuple(list(p[:index + 1]) + list(q)
-                         for p, q in zip(profiles[:6], seg_profiles[:6]))
+        stitched = tuple(list(p[: index + 1]) + list(q) for p, q in zip(profiles[:6], seg_profiles[:6]))
         seg_choked = segment['choked']
 
-    result.update({
-        'whp_MPa': float(P_wh),
-        'T_surface_C': float(T_wh),
-        'h_surface_MJkg': float(h_wh_MJkg),
-        'choked': bool(seg_choked),
-        'profiles': stitched + (bool(seg_choked),),
-        'success': True,
-    })
+    result.update(
+        {
+            'whp_MPa': float(P_wh),
+            'T_surface_C': float(T_wh),
+            'h_surface_MJkg': float(h_wh_MJkg),
+            'choked': bool(seg_choked),
+            'profiles': stitched + (bool(seg_choked),),
+            'success': True,
+        }
+    )
     _add_wellhead_diagnostics(result, power_params)
     return result

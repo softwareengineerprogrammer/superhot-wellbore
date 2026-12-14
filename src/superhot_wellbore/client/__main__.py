@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Module entry point: python -m superhot_wellbore.client
 """

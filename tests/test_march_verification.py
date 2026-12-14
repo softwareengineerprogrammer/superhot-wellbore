@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Wellbore March Verification
 ===========================
@@ -68,35 +67,33 @@ import pytest
 from scipy.optimize import brentq
 
 from superhot_wellbore.reservoir import rock_temperature_linear
-from superhot_wellbore.wellbore_physics import (DEFAULT_WELL_PARAMS, GRAVITY,
-                                                wellbore_simulate)
-
+from superhot_wellbore.wellbore_physics import DEFAULT_WELL_PARAMS, GRAVITY, wellbore_simulate
 
 # ====================================================================
 # HELPERS
 # ====================================================================
+
 
 def _h_TP(T_C, P_MPa):
     """Specific enthalpy [J/kg] at (T, P)."""
     return CP.PropsSI('H', 'T', T_C + 273.15, 'P', P_MPa * 1e6, 'Water')
 
 
-def _march(P_bh_MPa, h_fz_Jkg, mdot, depth_m, T_bottom_C, delta_z_m,
-           heat_loss_factor=DEFAULT_WELL_PARAMS['heat_loss_factor']):
+def _march(
+    P_bh_MPa, h_fz_Jkg, mdot, depth_m, T_bottom_C, delta_z_m, heat_loss_factor=DEFAULT_WELL_PARAMS['heat_loss_factor']
+):
     """
     March a well with a linear rock profile (10 C at the surface,
     T_bottom_C at depth) and return the profiles as arrays.
     """
     wp = dict(DEFAULT_WELL_PARAMS)
-    wp.update({'depth_m': depth_m, 'delta_z_m': delta_z_m,
-               'heat_loss_factor': heat_loss_factor})
+    wp.update({'depth_m': depth_m, 'delta_z_m': delta_z_m, 'heat_loss_factor': heat_loss_factor})
     rock = rock_temperature_linear(wp, T_bottom_C)
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', RuntimeWarning)
         profiles = wellbore_simulate(P_bh_MPa, h_fz_Jkg, mdot, rock, wp)
     names = ('T_C', 'P_MPa', 'h_MJkg', 'v_ms', 'x', 'T_rock_C')
-    out = {name: np.array([value for _, value in profile])
-           for name, profile in zip(names, profiles[:6])}
+    out = {name: np.array([value for _, value in profile]) for name, profile in zip(names, profiles[:6])}
     out['depth_m'] = np.array([d for d, _ in profiles[1]], dtype=float)
     assert out['depth_m'][-1] == 0, 'the march reached the wellhead'
     return out
@@ -119,8 +116,7 @@ def _isentropic_wellhead_pressure(P_bh_MPa, h_fz_Jkg, depth_m):
 
 def _trapezoid(values, depths):
     """Trapezoidal integral over depth, positive upward."""
-    return float(np.sum(0.5 * (values[1:] + values[:-1])
-                        * (depths[:-1] - depths[1:])))
+    return float(np.sum(0.5 * (values[1:] + values[:-1]) * (depths[:-1] - depths[1:])))
 
 
 def _energy_closure(march, mdot):
@@ -131,10 +127,9 @@ def _energy_closure(march, mdot):
     h = march['h_MJkg'] * 1e6
     v = march['v_ms']
     L = march['depth_m'][0] - march['depth_m'][-1]
-    Q = _trapezoid(U * (march['T_C'] - march['T_rock_C']),
-                   march['depth_m'])
+    Q = _trapezoid(U * (march['T_C'] - march['T_rock_C']), march['depth_m'])
     lhs = mdot * (h[0] - h[-1])
-    rhs = mdot * GRAVITY * L + mdot * (v[-1]**2 - v[0]**2) / 2.0 + Q
+    rhs = mdot * GRAVITY * L + mdot * (v[-1] ** 2 - v[0] ** 2) / 2.0 + Q
     return (lhs - rhs) / lhs
 
 
@@ -144,30 +139,22 @@ def _energy_closure(march, mdot):
 
 # (P_bh [MPa], h_fz [J/kg], depth [m], T_bottom [C])
 _ADIABATIC_CASES = {
-    'superheated vapor, 16.4 MPa, 530 C, 2100 m':
-        (16.4, _h_TP(530, 16.4), 2100, 530),
-    'flashing liquid, 10 MPa, 300 C, 2000 m':
-        (10.0, _h_TP(300, 10.0), 2000, 300),
-    'supercritical, 25 MPa, 500 C, 4500 m':
-        (25.0, _h_TP(500, 25.0), 4500, 500),
+    'superheated vapor, 16.4 MPa, 530 C, 2100 m': (16.4, _h_TP(530, 16.4), 2100, 530),
+    'flashing liquid, 10 MPa, 300 C, 2000 m': (10.0, _h_TP(300, 10.0), 2000, 300),
+    'supercritical, 25 MPa, 500 C, 4500 m': (25.0, _h_TP(500, 25.0), 4500, 500),
 }
 
 # (P_bh [MPa], h_fz [J/kg], mdot [kg/s], depth [m], T_bottom [C])
 _HEATED_CASES = {
-    'superheated vapor, 16.4 MPa, 530 C, 20 kg/s':
-        (16.4, _h_TP(530, 16.4), 20.0, 2100, 530),
-    'vapor into the dome, 8 MPa, 2.78 MJ/kg, 10 kg/s':
-        (8.0, 2.78e6, 10.0, 2000, 300),
-    'flashing liquid, 10 MPa, 300 C, 90 kg/s':
-        (10.0, _h_TP(300, 10.0), 90.0, 2000, 300),
-    'supercritical, 25 MPa, 500 C, 20 kg/s':
-        (25.0, _h_TP(500, 25.0), 20.0, 4500, 500),
+    'superheated vapor, 16.4 MPa, 530 C, 20 kg/s': (16.4, _h_TP(530, 16.4), 20.0, 2100, 530),
+    'vapor into the dome, 8 MPa, 2.78 MJ/kg, 10 kg/s': (8.0, 2.78e6, 10.0, 2000, 300),
+    'flashing liquid, 10 MPa, 300 C, 90 kg/s': (10.0, _h_TP(300, 10.0), 90.0, 2000, 300),
+    'supercritical, 25 MPa, 500 C, 20 kg/s': (25.0, _h_TP(500, 25.0), 20.0, 4500, 500),
 }
 
 _CONVERGENCE_CASES = dict(_HEATED_CASES)
 del _CONVERGENCE_CASES['vapor into the dome, 8 MPa, 2.78 MJ/kg, 10 kg/s']
-_CONVERGENCE_CASES['IDDP-1-like, 12 MPa sandface, 48 kg/s'] = (
-    12.0, _h_TP(500, 16.11), 48.0, 2100, 500)
+_CONVERGENCE_CASES['IDDP-1-like, 12 MPa sandface, 48 kg/s'] = (12.0, _h_TP(500, 16.11), 48.0, 2100, 500)
 
 # Small enough that friction (about 0.3 kPa over the superheated
 # column at 0.5 kg/s) and kinetic energy are negligible
@@ -177,6 +164,7 @@ _ADIABATIC_MDOT_KGS = 0.05
 # ====================================================================
 # 1. ADIABATIC, FRICTIONLESS LIMIT: AN ISENTROPIC COLUMN
 # ====================================================================
+
 
 @pytest.mark.slow
 @pytest.mark.parametrize('case', list(_ADIABATIC_CASES))
@@ -191,20 +179,20 @@ def test_adiabatic_column_follows_the_isentrope(case):
     P_ref = _isentropic_wellhead_pressure(P_bh, h_fz, depth)
     column = P_bh - P_ref
     for delta_z, tolerance in ((10, 0.0025), (2, 0.0005)):
-        march = _march(P_bh, h_fz, _ADIABATIC_MDOT_KGS, depth, T_bottom,
-                       delta_z, heat_loss_factor=0.0)
+        march = _march(P_bh, h_fz, _ADIABATIC_MDOT_KGS, depth, T_bottom, delta_z, heat_loss_factor=0.0)
         h_wh = march['h_MJkg'][-1] * 1e6
-        assert h_wh == pytest.approx(h_fz - GRAVITY * depth, abs=1.0), \
-            f'h_wh at {delta_z} m step'
+        assert h_wh == pytest.approx(h_fz - GRAVITY * depth, abs=1.0), f'h_wh at {delta_z} m step'
         error = march['P_MPa'][-1] - P_ref
-        assert abs(error) < tolerance * column, \
-            (f'{delta_z} m step: WHP {march["P_MPa"][-1]:.5f} MPa, '
-             f'isentropic {P_ref:.5f} MPa, error {error * 1e3:+.2f} kPa')
+        assert abs(error) < tolerance * column, (
+            f'{delta_z} m step: WHP {march["P_MPa"][-1]:.5f} MPa, '
+            f'isentropic {P_ref:.5f} MPa, error {error * 1e3:+.2f} kPa'
+        )
 
 
 # ====================================================================
 # 2. ENERGY-BALANCE CLOSURE
 # ====================================================================
+
 
 @pytest.mark.slow
 @pytest.mark.parametrize('case', list(_HEATED_CASES))
@@ -215,18 +203,16 @@ def test_energy_balance_closes_at_first_order(case):
     the residual halves with the step (first-order closure).
     """
     P_bh, h_fz, mdot, depth, T_bottom = _HEATED_CASES[case]
-    closure_10 = _energy_closure(
-        _march(P_bh, h_fz, mdot, depth, T_bottom, 10), mdot)
-    closure_5 = _energy_closure(
-        _march(P_bh, h_fz, mdot, depth, T_bottom, 5), mdot)
+    closure_10 = _energy_closure(_march(P_bh, h_fz, mdot, depth, T_bottom, 10), mdot)
+    closure_5 = _energy_closure(_march(P_bh, h_fz, mdot, depth, T_bottom, 5), mdot)
     assert abs(closure_10) < 0.005, f'closure {closure_10:+.4%} at 10 m'
-    assert 0.4 < closure_5 / closure_10 < 0.6, \
-        f'closure {closure_10:+.4%} at 10 m, {closure_5:+.4%} at 5 m'
+    assert 0.4 < closure_5 / closure_10 < 0.6, f'closure {closure_10:+.4%} at 10 m, {closure_5:+.4%} at 5 m'
 
 
 # ====================================================================
 # 3. STEP-SIZE CONVERGENCE
 # ====================================================================
+
 
 @pytest.mark.slow
 @pytest.mark.parametrize('case', list(_CONVERGENCE_CASES))
@@ -237,9 +223,7 @@ def test_wellhead_pressure_converges_at_first_order(case):
     is under 15 kPa and 1% of the WHP.
     """
     P_bh, h_fz, mdot, depth, T_bottom = _CONVERGENCE_CASES[case]
-    whp = {delta_z: _march(P_bh, h_fz, mdot, depth, T_bottom,
-                           delta_z)['P_MPa'][-1]
-           for delta_z in (20, 10, 5)}
+    whp = {delta_z: _march(P_bh, h_fz, mdot, depth, T_bottom, delta_z)['P_MPa'][-1] for delta_z in (20, 10, 5)}
     order = np.log2((whp[20] - whp[10]) / (whp[10] - whp[5]))
     assert 0.7 < order < 1.3, f'observed order {order:.2f}'
     # First-order Richardson: whp(0) ~ 2 whp(5) - whp(10)

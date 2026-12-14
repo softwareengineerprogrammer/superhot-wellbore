@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Reservoir Inflow Models
 =======================
@@ -34,16 +33,18 @@ import numpy as np
 import pytest
 
 from superhot_wellbore import reservoir
-from superhot_wellbore.client.config import (INFLOW_PROPERTY_MODES,
-                                             CoupledWellboreRequest,
-                                             ReservoirConfig)
-from superhot_wellbore.reservoir import (INFLOW_PROPERTY_MODELS, MD_TO_M2,
-                                         bottomhole_pressure,
-                                         coupled_model, darcy_pressure_drop,
-                                         pseudo_pressure_bottomhole,
-                                         rock_temperature_boiling,
-                                         rock_temperature_linear,
-                                         solve_flow_for_whp)
+from superhot_wellbore.client.config import INFLOW_PROPERTY_MODES, CoupledWellboreRequest, ReservoirConfig
+from superhot_wellbore.reservoir import (
+    INFLOW_PROPERTY_MODELS,
+    MD_TO_M2,
+    bottomhole_pressure,
+    coupled_model,
+    darcy_pressure_drop,
+    pseudo_pressure_bottomhole,
+    rock_temperature_boiling,
+    rock_temperature_linear,
+    solve_flow_for_whp,
+)
 
 WELL = {'depth_m': 2100, 'diameter_m': 0.217}
 IDDP_1 = {'drainage_radius_m': 500.0, 'transmissivity_md_m': 5318.0}
@@ -55,22 +56,20 @@ def _drawdown(mdot, model, P_MPa=16.11, T_C=500.0, **extra):
     params = dict(IDDP_1, inflow_properties=model, **extra)
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', RuntimeWarning)
-        return bottomhole_pressure(mdot, P_MPa, T_C, params,
-                                   WELL)['dP_reservoir_MPa']
+        return bottomhole_pressure(mdot, P_MPa, T_C, params, WELL)['dP_reservoir_MPa']
 
 
 # ====================================================================
 # 1. SKIN FACTOR
 # ====================================================================
 
+
 def test_skin_adds_to_the_log_term():
     """dP scales with ln(r_e/r_w) + S."""
     plain = darcy_pressure_drop(30.0, 16.11, 500.0, IDDP_1, WELL)
-    skinned = darcy_pressure_drop(30.0, 16.11, 500.0,
-                                  dict(IDDP_1, skin=3.0), WELL)
+    skinned = darcy_pressure_drop(30.0, 16.11, 500.0, dict(IDDP_1, skin=3.0), WELL)
     ln_ratio = np.log(500.0 / R_W)
-    assert skinned / plain == pytest.approx((ln_ratio + 3.0) / ln_ratio,
-                                            rel=1e-12)
+    assert skinned / plain == pytest.approx((ln_ratio + 3.0) / ln_ratio, rel=1e-12)
 
 
 def test_fracture_skin_equals_an_enlarged_wellbore():
@@ -80,19 +79,15 @@ def test_fracture_skin_equals_an_enlarged_wellbore():
     skin S = ln(2 r_w / x_f).
     """
     x_f = 50.0
-    with_skin = darcy_pressure_drop(
-        30.0, 16.11, 500.0, dict(IDDP_1, skin=np.log(2.0 * R_W / x_f)),
-        WELL)
-    enlarged = darcy_pressure_drop(30.0, 16.11, 500.0, IDDP_1,
-                                   dict(WELL, diameter_m=x_f))
+    with_skin = darcy_pressure_drop(30.0, 16.11, 500.0, dict(IDDP_1, skin=np.log(2.0 * R_W / x_f)), WELL)
+    enlarged = darcy_pressure_drop(30.0, 16.11, 500.0, IDDP_1, dict(WELL, diameter_m=x_f))
     assert with_skin == pytest.approx(enlarged, rel=1e-12)
 
 
 def test_skin_that_removes_the_inflow_resistance_is_rejected():
     """ln(r_e/r_w) + S must stay positive."""
     with pytest.raises(ValueError):
-        darcy_pressure_drop(30.0, 16.11, 500.0, dict(IDDP_1, skin=-10.0),
-                            WELL)
+        darcy_pressure_drop(30.0, 16.11, 500.0, dict(IDDP_1, skin=-10.0), WELL)
 
 
 def test_skin_applies_to_the_pseudo_pressure_models():
@@ -103,10 +98,8 @@ def test_skin_applies_to_the_pseudo_pressure_models():
     """
     ln_ratio = np.log(500.0 / R_W)
     params = dict(IDDP_1, inflow_properties='pseudo_pressure')
-    skinned = pseudo_pressure_bottomhole(20.0, 16.11, 500.0,
-                                         dict(params, skin=2.0), WELL)
-    scaled = pseudo_pressure_bottomhole(20.0 * (ln_ratio + 2.0) / ln_ratio,
-                                        16.11, 500.0, params, WELL)
+    skinned = pseudo_pressure_bottomhole(20.0, 16.11, 500.0, dict(params, skin=2.0), WELL)
+    scaled = pseudo_pressure_bottomhole(20.0 * (ln_ratio + 2.0) / ln_ratio, 16.11, 500.0, params, WELL)
     assert skinned == pytest.approx(scaled, rel=1e-12)
 
 
@@ -114,30 +107,29 @@ def test_skin_applies_to_the_pseudo_pressure_models():
 # 2. MASS PSEUDO-PRESSURE
 # ====================================================================
 
+
 def test_pseudo_pressure_reproduces_the_ideal_gas(monkeypatch):
     """
     With rho = c P and a constant mu, m(P) = c P^2 / (2 mu), so the
     bottomhole pressure is sqrt(P_res^2 - 2 mu drop / c), the
     deliverability of a gas well (Al-Hussainy et al., 1966).
     """
-    c, mu = 5e-6, 3e-5   # kg/m3 per Pa (80 kg/m3 at 16 MPa), Pa.s
+    c, mu = 5e-6, 3e-5  # kg/m3 per Pa (80 kg/m3 at 16 MPa), Pa.s
     monkeypatch.setattr(
-        reservoir, '_rho_over_mu_along_path',
-        lambda P_MPa, P_res, T_res, path: c * np.asarray(P_MPa) * 1e6 / mu)
+        reservoir, '_rho_over_mu_along_path', lambda P_MPa, P_res, T_res, path: c * np.asarray(P_MPa) * 1e6 / mu
+    )
     reservoir._mass_pseudo_pressure_table.cache_clear()
     try:
         mdot = 20.0
         P_bh = pseudo_pressure_bottomhole(mdot, 16.0, 500.0, IDDP_1, WELL)
-        drop = (mdot * np.log(500.0 / R_W)
-                / (2.0 * np.pi * 5318.0 * MD_TO_M2))
+        drop = mdot * np.log(500.0 / R_W) / (2.0 * np.pi * 5318.0 * MD_TO_M2)
         expected = np.sqrt(16e6**2 - 2.0 * mu * drop / c) / 1e6
         assert P_bh == pytest.approx(expected, rel=1e-9)
     finally:
         reservoir._mass_pseudo_pressure_table.cache_clear()
 
 
-@pytest.mark.parametrize('model', ['pseudo_pressure',
-                                   'pseudo_pressure_isothermal'])
+@pytest.mark.parametrize('model', ['pseudo_pressure', 'pseudo_pressure_isothermal'])
 def test_pseudo_pressure_agrees_with_upstream_at_small_drawdown(model):
     """
     The models differ only through the change of rho/mu over the
@@ -151,8 +143,7 @@ def test_pseudo_pressure_agrees_with_upstream_at_small_drawdown(model):
         difference = abs(_drawdown(mdot, model) / upstream - 1.0)
         assert difference < upstream / 16.11, f'{mdot} kg/s'
         differences.append(difference)
-    assert differences[1] == pytest.approx(differences[0] / 10.0,
-                                           rel=0.2)
+    assert differences[1] == pytest.approx(differences[0] / 10.0, rel=0.2)
 
 
 @pytest.mark.parametrize('mdot', [30.0, 48.0])
@@ -172,19 +163,15 @@ def test_paths_bound_the_upstream_model_at_large_drawdown(mdot):
 def test_iddp1_drawdown_at_48_kgs():
     """The drawdowns recorded in the module docstring."""
     assert _drawdown(48.0, 'upstream') == pytest.approx(6.18, abs=0.02)
-    assert _drawdown(48.0, 'pseudo_pressure') == pytest.approx(9.43,
-                                                               abs=0.02)
-    assert _drawdown(48.0, 'pseudo_pressure_isothermal') == \
-        pytest.approx(10.74, abs=0.02)
+    assert _drawdown(48.0, 'pseudo_pressure') == pytest.approx(9.43, abs=0.02)
+    assert _drawdown(48.0, 'pseudo_pressure_isothermal') == pytest.approx(10.74, abs=0.02)
 
 
 def test_flow_beyond_the_deliverability_has_no_bottomhole_state():
     """72 kg/s cannot be drawn from IDDP-1 above 0.1 MPa."""
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', RuntimeWarning)
-        bh = bottomhole_pressure(
-            72.0, 16.11, 500.0,
-            dict(IDDP_1, inflow_properties='pseudo_pressure'), WELL)
+        bh = bottomhole_pressure(72.0, 16.11, 500.0, dict(IDDP_1, inflow_properties='pseudo_pressure'), WELL)
     assert bh['P_bh_MPa'] == 0.0
     assert np.isnan(bh['T_feedzone_C'])
 
@@ -195,16 +182,13 @@ def test_fluid_enters_the_well_isenthalpically(model):
     h_res = CP.PropsSI('H', 'T', 773.15, 'P', 16.11e6, 'Water')
     with warnings.catch_warnings():
         warnings.simplefilter('ignore', RuntimeWarning)
-        bh = bottomhole_pressure(30.0, 16.11, 500.0,
-                                 dict(IDDP_1, inflow_properties=model),
-                                 WELL)
+        bh = bottomhole_pressure(30.0, 16.11, 500.0, dict(IDDP_1, inflow_properties=model), WELL)
     assert bh['h_feedzone_Jkg'] == pytest.approx(h_res, rel=1e-12)
 
 
 def test_unknown_inflow_model_is_rejected():
     with pytest.raises(ValueError):
-        bottomhole_pressure(30.0, 16.11, 500.0,
-                            dict(IDDP_1, inflow_properties='mean'), WELL)
+        bottomhole_pressure(30.0, 16.11, 500.0, dict(IDDP_1, inflow_properties='mean'), WELL)
 
 
 @pytest.mark.slow
@@ -219,12 +203,10 @@ def test_coupled_model_runs_on_the_pseudo_pressure_inflow():
     for model in INFLOW_PROPERTY_MODELS:
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', RuntimeWarning)
-            r = coupled_model(30.0, 16.11, 500.0, rock,
-                              dict(IDDP_1, inflow_properties=model), wp)
+            r = coupled_model(30.0, 16.11, 500.0, rock, dict(IDDP_1, inflow_properties=model), wp)
         assert r['success'], model
         whp[model] = r['whp_MPa']
-    assert (whp['upstream'] > whp['pseudo_pressure']
-            > whp['pseudo_pressure_isothermal'])
+    assert whp['upstream'] > whp['pseudo_pressure'] > whp['pseudo_pressure_isothermal']
 
 
 # ====================================================================
@@ -236,8 +218,7 @@ def test_coupled_model_runs_on_the_pseudo_pressure_inflow():
 # search runs up to _max_flow_bound(). The well and reservoir are those
 # of GEOPHIRES example SHR-4: 30 MPa and 450 C, 997.5 md*m, 3500 m.
 
-SHR_4_WELL = {'depth_m': 3500, 'diameter_m': 0.216789, 'delta_z_m': 10,
-              'roughness_m': 4.6e-5, 'heat_loss_factor': 2.5}
+SHR_4_WELL = {'depth_m': 3500, 'diameter_m': 0.216789, 'delta_z_m': 10, 'roughness_m': 4.6e-5, 'heat_loss_factor': 2.5}
 SHR_4 = {'drainage_radius_m': 500.16, 'transmissivity_md_m': 997.5}
 
 
@@ -252,22 +233,24 @@ def _inflow_capacity(params):
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', RuntimeWarning)
             try:
-                feasible = bottomhole_pressure(
-                    mid, 30.0, 450.0, params, SHR_4_WELL)['P_bh_MPa'] >= 0.5
-            except RuntimeError:   # equation of state below zero pressure
+                feasible = bottomhole_pressure(mid, 30.0, 450.0, params, SHR_4_WELL)['P_bh_MPa'] >= 0.5
+            except RuntimeError:  # equation of state below zero pressure
                 feasible = False
-            except ValueError:     # no bottomhole pressure carries the flow
+            except ValueError:  # no bottomhole pressure carries the flow
                 feasible = False
         lo, hi = (mid, hi) if feasible else (lo, mid)
     return lo
 
 
-@pytest.mark.parametrize('extra', [
-    {},
-    {'skin': 5.0},
-    {'inflow_properties': 'pseudo_pressure'},
-    {'inflow_properties': 'pseudo_pressure_isothermal'},
-])
+@pytest.mark.parametrize(
+    'extra',
+    [
+        {},
+        {'skin': 5.0},
+        {'inflow_properties': 'pseudo_pressure'},
+        {'inflow_properties': 'pseudo_pressure_isothermal'},
+    ],
+)
 def test_flow_search_reaches_the_inflow_capacity(extra):
     """
     The far-field estimate stops short of what the inflow model
@@ -276,9 +259,11 @@ def test_flow_search_reaches_the_inflow_capacity(extra):
     """
     params = dict(SHR_4, **extra)
     capacity = _inflow_capacity(params)
-    assert (reservoir._max_flow_from_darcy(30.0, 450.0, params, SHR_4_WELL)
-            < capacity
-            <= reservoir._max_flow_bound(30.0, 450.0, params, SHR_4_WELL))
+    assert (
+        reservoir._max_flow_from_darcy(30.0, 450.0, params, SHR_4_WELL)
+        < capacity
+        <= reservoir._max_flow_bound(30.0, 450.0, params, SHR_4_WELL)
+    )
 
 
 @pytest.mark.slow
@@ -294,21 +279,20 @@ def test_target_whp_above_the_far_field_estimate_is_found():
     result = solve_flow_for_whp(10.0, 30.0, 450.0, rock, params, SHR_4_WELL)
     assert result['converged']
     assert result['whp_MPa'] == pytest.approx(10.0, abs=0.15)
-    assert result['mass_flow_kgs'] > reservoir._max_flow_from_darcy(
-        30.0, 450.0, params, SHR_4_WELL)
+    assert result['mass_flow_kgs'] > reservoir._max_flow_from_darcy(30.0, 450.0, params, SHR_4_WELL)
 
 
 # ====================================================================
 # 4. CLIENT CONFIGURATION
 # ====================================================================
 
+
 def test_client_models_match_the_core():
     assert INFLOW_PROPERTY_MODES == INFLOW_PROPERTY_MODELS
 
 
 def test_client_passes_the_inflow_options_to_the_core():
-    params = ReservoirConfig(inflow_properties='pseudo_pressure',
-                             skin=2.0).to_reservoir_params()
+    params = ReservoirConfig(inflow_properties='pseudo_pressure', skin=2.0).to_reservoir_params()
     assert params['inflow_properties'] == 'pseudo_pressure'
     assert params['skin'] == 2.0
 
@@ -320,7 +304,6 @@ def test_client_defaults_keep_the_published_inflow():
 
 
 def test_client_rejects_an_unknown_inflow_model():
-    request = CoupledWellboreRequest.from_dict(
-        {'reservoir': {'inflow_properties': 'mean'}})
+    request = CoupledWellboreRequest.from_dict({'reservoir': {'inflow_properties': 'mean'}})
     with pytest.raises(ValueError):
         request.validate()

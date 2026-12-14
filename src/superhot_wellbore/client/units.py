@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Unit Conversions Between superhot-wellbore and GEOPHIRES
 =========================================================
@@ -48,6 +47,7 @@ KELVIN_OFFSET = 273.15
 # PRESSURE
 # ====================================================================
 
+
 def mpa_to_kpa(pressure_MPa):
     """Convert pressure from MPa (superhot-wellbore) to kPa (GEOPHIRES)."""
     if pressure_MPa is None:
@@ -66,6 +66,7 @@ def kpa_to_mpa(pressure_kPa):
 # ENTHALPY
 # ====================================================================
 
+
 def mj_per_kg_to_kj_per_kg(enthalpy_MJkg):
     """Convert specific enthalpy from MJ/kg to kJ/kg."""
     if enthalpy_MJkg is None:
@@ -83,6 +84,7 @@ def kj_per_kg_to_mj_per_kg(enthalpy_kJkg):
 # ====================================================================
 # LENGTH
 # ====================================================================
+
 
 def m_to_km(length_m):
     """Convert length from m to km (GEOPHIRES 'Reservoir Depth')."""
@@ -116,6 +118,7 @@ def inch_to_m(length_inch):
 # TEMPERATURE
 # ====================================================================
 
+
 def celsius_to_kelvin(temperature_C):
     """Convert temperature from degrees C to K."""
     if temperature_C is None:
@@ -133,6 +136,7 @@ def kelvin_to_celsius(temperature_K):
 # ====================================================================
 # DERIVED QUANTITIES
 # ====================================================================
+
 
 def gradient_C_per_km(T_deep_C, T_surface_C, depth_m):
     """

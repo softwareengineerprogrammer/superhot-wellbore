@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Unit Conversions
 ================
@@ -17,14 +16,17 @@ import pytest
 from superhot_wellbore.client import units
 
 
-@pytest.mark.parametrize('label, function, arguments, expected, tolerance', [
-    ('MPa to kPa', units.mpa_to_kpa, (10.0,), 10000.0, 1e-9),
-    ('kPa to MPa', units.kpa_to_mpa, (10000.0,), 10.0, 1e-9),
-    ('m to km', units.m_to_km, (3500.0,), 3.5, 1e-9),
-    ('MJ/kg to kJ/kg', units.mj_per_kg_to_kj_per_kg, (2.77,), 2770.0, 1e-9),
-    ('m to inch', units.m_to_inch, (0.217,), 8.5433, 1e-4),
-    ('gradient', units.gradient_C_per_km, (450.0, 10.0, 3500.0), 125.714, 1e-3),
-])
+@pytest.mark.parametrize(
+    'label, function, arguments, expected, tolerance',
+    [
+        ('MPa to kPa', units.mpa_to_kpa, (10.0,), 10000.0, 1e-9),
+        ('kPa to MPa', units.kpa_to_mpa, (10000.0,), 10.0, 1e-9),
+        ('m to km', units.m_to_km, (3500.0,), 3.5, 1e-9),
+        ('MJ/kg to kJ/kg', units.mj_per_kg_to_kj_per_kg, (2.77,), 2770.0, 1e-9),
+        ('m to inch', units.m_to_inch, (0.217,), 8.5433, 1e-4),
+        ('gradient', units.gradient_C_per_km, (450.0, 10.0, 3500.0), 125.714, 1e-3),
+    ],
+)
 def test_conversion(label, function, arguments, expected, tolerance):
     """Each conversion reproduces its hand-computed value."""
     actual = function(*arguments)

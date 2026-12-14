@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 superhot-wellbore Client
 =========================
@@ -83,21 +82,36 @@ Author: superhot-wellbore client
 
 from .. import __version__
 from ..power_cycle import is_dense_supercritical
-from .client import (CoupledWellboreClient, solve_profile,
-                     solve_steady_state)
-from .config import (CONTROL_MODES, DECLINE_MODES, HOLD_MODES,
-                     INFLOW_MODES, PUMP_ENVELOPES, PUMP_MODES,
-                     ROCK_TEMPERATURE_MODES, DeclineConfig,
-                     OperatingConfig, PowerCycleConfig, PumpConfig,
-                     ReservoirConfig, RockTemperatureConfig, SolverConfig,
-                     CoupledWellboreRequest, TimeConfig, WellConfig)
-from .export import (export_all, geophires_input_text,
-                     write_geophires_input, write_profile_json,
-                     write_request_json, write_temperature_profile)
+from .client import CoupledWellboreClient, solve_profile, solve_steady_state
+from .config import (
+    CONTROL_MODES,
+    DECLINE_MODES,
+    HOLD_MODES,
+    INFLOW_MODES,
+    PUMP_ENVELOPES,
+    PUMP_MODES,
+    ROCK_TEMPERATURE_MODES,
+    CoupledWellboreRequest,
+    DeclineConfig,
+    OperatingConfig,
+    PowerCycleConfig,
+    PumpConfig,
+    ReservoirConfig,
+    RockTemperatureConfig,
+    SolverConfig,
+    TimeConfig,
+    WellConfig,
+)
+from .export import (
+    export_all,
+    geophires_input_text,
+    write_geophires_input,
+    write_profile_json,
+    write_request_json,
+    write_temperature_profile,
+)
 from .pump import PUMP_FLAGS, WELLHEAD_PHASES, solve_pumped_state
-from .results import (GEOPHIRES_RESERVOIR_MODEL_UPP,
-                      PROFILE_TEMPERATURES, ProductionProfile,
-                      TimestepResult)
+from .results import GEOPHIRES_RESERVOIR_MODEL_UPP, PROFILE_TEMPERATURES, ProductionProfile, TimestepResult
 
 __all__ = [
     '__version__',

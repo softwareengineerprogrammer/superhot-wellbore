@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Surface Power Cycle
 ===================
@@ -26,29 +25,30 @@ import numpy as np
 import pytest
 from scipy.optimize import brentq
 
-from superhot_wellbore.power_cycle import (DEFAULT_POWER_PARAMS,
-                                           _baumann_efficiency,
-                                           _dipippo_outlet_enthalpy,
-                                           _dry_stage_end_pressure,
-                                           _flash_cycle, _merge_params,
-                                           _two_stage_turbine,
-                                           dry_steam_specific_work,
-                                           is_dense_supercritical,
-                                           power_cycle_analysis)
-
+from superhot_wellbore.power_cycle import (
+    DEFAULT_POWER_PARAMS,
+    _baumann_efficiency,
+    _dipippo_outlet_enthalpy,
+    _dry_stage_end_pressure,
+    _flash_cycle,
+    _merge_params,
+    _two_stage_turbine,
+    dry_steam_specific_work,
+    is_dense_supercritical,
+    power_cycle_analysis,
+)
 
 # ====================================================================
 # HELPERS
 # ====================================================================
 
+
 def _h_MJkg(T_C, P_MPa):
     """Compute enthalpy [MJ/kg] from (T, P) for test inputs."""
-    return CP.PropsSI('H', 'T', T_C + 273.15,
-                      'P', P_MPa * 1e6, 'Water') / 1e6
+    return CP.PropsSI('H', 'T', T_C + 273.15, 'P', P_MPa * 1e6, 'Water') / 1e6
 
 
-def _mock_cm(mass_flow, P_whp, h_surface_MJkg,
-             h_feedzone_MJkg=None, P_bh_MPa=None):
+def _mock_cm(mass_flow, P_whp, h_surface_MJkg, h_feedzone_MJkg=None, P_bh_MPa=None):
     """Build a mock coupled_model output dict for testing."""
     d = {
         'mass_flow_kgs': mass_flow,
@@ -70,20 +70,18 @@ def _h_saturated_MJkg(P_MPa, quality):
 
 def _h_two_phase_MJkg(P_MPa):
     """Enthalpy [MJ/kg] midway between h_f and h_g at a pressure."""
-    return 0.5 * (_h_saturated_MJkg(P_MPa, 0)
-                  + _h_saturated_MJkg(P_MPa, 1))
+    return 0.5 * (_h_saturated_MJkg(P_MPa, 0) + _h_saturated_MJkg(P_MPa, 1))
 
 
 def _moisture_warnings(caught):
     """Filter recorded warnings down to the moisture warning."""
-    return [x for x in caught
-            if 'quality' in str(x.message).lower()
-            or 'moisture' in str(x.message).lower()]
+    return [x for x in caught if 'quality' in str(x.message).lower() or 'moisture' in str(x.message).lower()]
 
 
 # ====================================================================
 # 1. CYCLE SELECTION LOGIC
 # ====================================================================
+
 
 class TestCycleSelection:
     """
@@ -94,15 +92,13 @@ class TestCycleSelection:
 
     def test_superheated_inlet_selects_binary(self):
         """Superheated: 480 C at 10 MPa -> well above saturation."""
-        r = power_cycle_analysis(
-            _mock_cm(30.0, 10.0, _h_MJkg(480.0, 10.0)))
-        assert r['cycle'] == 'binary', f"got {r['cycle']}"
+        r = power_cycle_analysis(_mock_cm(30.0, 10.0, _h_MJkg(480.0, 10.0)))
+        assert r['cycle'] == 'binary', f'got {r["cycle"]}'
 
     def test_two_phase_inlet_selects_flash(self):
         """Two-phase: h midway between h_f and h_g at 5 MPa."""
-        r = power_cycle_analysis(
-            _mock_cm(50.0, 5.0, _h_two_phase_MJkg(5.0)))
-        assert r['cycle'] == 'flash', f"got {r['cycle']}"
+        r = power_cycle_analysis(_mock_cm(50.0, 5.0, _h_two_phase_MJkg(5.0)))
+        assert r['cycle'] == 'flash', f'got {r["cycle"]}'
 
 
 class TestSupercriticalWellhead:
@@ -132,7 +128,7 @@ class TestSupercriticalWellhead:
         """375 C at 26 MPa: h ~ 1.83 MJ/kg, rho ~ 520 kg/m3."""
         r = self._analyse(_mock_cm(60.0, 26.0, _h_MJkg(375.0, 26.0)))
         assert r['success'], r
-        assert r['cycle'] == 'flash', f"got {r['cycle']}"
+        assert r['cycle'] == 'flash', f'got {r["cycle"]}'
         assert np.isfinite(r['power_MWe']) and r['power_MWe'] > 0
         assert 0 < r['eta_utilization'] < 1
         assert np.isfinite(r['exergy_rate_MW']) and r['exergy_rate_MW'] > 0
@@ -141,15 +137,17 @@ class TestSupercriticalWellhead:
         """500 C at 25 MPa: h ~ 3.17 MJ/kg, rho ~ 90 kg/m3."""
         r = self._analyse(_mock_cm(30.0, 25.0, _h_MJkg(500.0, 25.0)))
         assert r['success'], r
-        assert r['cycle'] == 'binary', f"got {r['cycle']}"
+        assert r['cycle'] == 'binary', f'got {r["cycle"]}'
         assert np.isfinite(r['power_MWe']) and r['power_MWe'] > 0
 
-    @pytest.mark.parametrize('h_MJkg, expected_cycle', [
-        (1.9, 'flash'),
-        (3.0, 'binary'),
-    ])
-    def test_selection_is_continuous_across_critical_pressure(
-            self, h_MJkg, expected_cycle):
+    @pytest.mark.parametrize(
+        'h_MJkg, expected_cycle',
+        [
+            (1.9, 'flash'),
+            (3.0, 'binary'),
+        ],
+    )
+    def test_selection_is_continuous_across_critical_pressure(self, h_MJkg, expected_cycle):
         """
         The same wellhead enthalpy 1% below and 1% above P_crit must
         select the same cycle and give practically the same power.
@@ -159,29 +157,32 @@ class TestSupercriticalWellhead:
         assert below['success'] and above['success']
         assert below['cycle'] == expected_cycle, below['cycle']
         assert above['cycle'] == expected_cycle, above['cycle']
-        assert above['power_MWe'] == pytest.approx(below['power_MWe'],
-                                                   rel=0.02)
+        assert above['power_MWe'] == pytest.approx(below['power_MWe'], rel=0.02)
 
     def test_selection_enthalpy_matches_saturation_below_critical(self):
         """Below P_crit the helper is exactly h_g(P): no behaviour change."""
         from superhot_wellbore.power_cycle import _cycle_selection_enthalpy
+
         for P in (1.0, 10.0, 21.0, 22.0):
-            assert _cycle_selection_enthalpy(P) == pytest.approx(
-                _h_saturated_MJkg(P, 1) * 1e6)
+            assert _cycle_selection_enthalpy(P) == pytest.approx(_h_saturated_MJkg(P, 1) * 1e6)
 
     def test_selection_enthalpy_continuous_at_critical_pressure(self):
         """The continuation joins h_g(P) at the critical point."""
         from superhot_wellbore.power_cycle import _cycle_selection_enthalpy
+
         just_below = _cycle_selection_enthalpy(self.P_CRIT - 1e-4)
         at = _cycle_selection_enthalpy(self.P_CRIT)
         assert at == pytest.approx(just_below, rel=0.005)
         assert _cycle_selection_enthalpy(30.0) == at
 
-    @pytest.mark.parametrize('P_MPa, h_MJkg, expected', [
-        (25.0, 1.7, True),    # dense, liquid-like: this module flashes it
-        (25.0, 2.8, False),   # vapor-like: binary cycle
-        (15.0, 1.7, False),   # sub-critical: not supercritical at all
-    ])
+    @pytest.mark.parametrize(
+        'P_MPa, h_MJkg, expected',
+        [
+            (25.0, 1.7, True),  # dense, liquid-like: this module flashes it
+            (25.0, 2.8, False),  # vapor-like: binary cycle
+            (15.0, 1.7, False),  # sub-critical: not supercritical at all
+        ],
+    )
     def test_is_dense_supercritical(self, P_MPa, h_MJkg, expected):
         """
         The public dense-vs-vapor-like test that GEOPHIRES uses to
@@ -197,13 +198,13 @@ class TestSupercriticalWellhead:
 
         assert client.is_dense_supercritical is is_dense_supercritical
         assert 'is_dense_supercritical' in client.__all__
-        assert not is_dense_supercritical(float('nan'), 1.7), \
-            'a non-finite state is not dense'
+        assert not is_dense_supercritical(float('nan'), 1.7), 'a non-finite state is not dense'
 
 
 # ====================================================================
 # 2. FIRST LAW CONSISTENCY (BINARY CYCLE)
 # ====================================================================
+
 
 class TestFirstLawConsistency:
     """
@@ -213,40 +214,44 @@ class TestFirstLawConsistency:
     2016, Sec. 8.2.5; Mines, 2016, Sec. 13.3.2).
     """
 
-    @pytest.mark.parametrize('T_C, P_MPa', [
-        (400, 5.0),
-        (480, 10.0),
-        (550, 15.0),
-    ], ids=['400C/5MPa', '480C/10MPa', '550C/15MPa'])
+    @pytest.mark.parametrize(
+        'T_C, P_MPa',
+        [
+            (400, 5.0),
+            (480, 10.0),
+            (550, 15.0),
+        ],
+        ids=['400C/5MPa', '480C/10MPa', '550C/15MPa'],
+    )
     def test_thermal_efficiency_between_zero_and_one(self, T_C, P_MPa):
         """0 < eta_th < 1 for every superheated binary inlet."""
-        r = power_cycle_analysis(
-            _mock_cm(30.0, P_MPa, _h_MJkg(T_C, P_MPa)))
+        r = power_cycle_analysis(_mock_cm(30.0, P_MPa, _h_MJkg(T_C, P_MPa)))
         assert r['success'], 'analysis succeeded'
-        assert r['cycle'] == 'binary', f"got {r['cycle']}"
-        assert 0 < r['eta_thermal'] < 1.0, \
-            f'eta_th = {r["eta_thermal"]:.3f}'
+        assert r['cycle'] == 'binary', f'got {r["cycle"]}'
+        assert 0 < r['eta_thermal'] < 1.0, f'eta_th = {r["eta_thermal"]:.3f}'
 
-    @pytest.mark.parametrize('T_C, P_MPa', [
-        (400, 5.0),
-        (480, 10.0),
-        (550, 15.0),
-    ], ids=['400C/5MPa', '480C/10MPa', '550C/15MPa'])
+    @pytest.mark.parametrize(
+        'T_C, P_MPa',
+        [
+            (400, 5.0),
+            (480, 10.0),
+            (550, 15.0),
+        ],
+        ids=['400C/5MPa', '480C/10MPa', '550C/15MPa'],
+    )
     def test_specific_output_equals_power_over_mass_flow(self, T_C, P_MPa):
         """Specific output must equal power / mass flow."""
-        r = power_cycle_analysis(
-            _mock_cm(30.0, P_MPa, _h_MJkg(T_C, P_MPa)))
+        r = power_cycle_analysis(_mock_cm(30.0, P_MPa, _h_MJkg(T_C, P_MPa)))
         assert r['success'], 'analysis succeeded'
-        assert r['cycle'] == 'binary', f"got {r['cycle']}"
+        assert r['cycle'] == 'binary', f'got {r["cycle"]}'
         w_check = r['power_MWe'] / 30.0
-        assert r['specific_output_MJkg'] == pytest.approx(w_check,
-                                                         abs=1e-6), \
-            f'w = W/m = {w_check:.4f} MJ/kg'
+        assert r['specific_output_MJkg'] == pytest.approx(w_check, abs=1e-6), f'w = W/m = {w_check:.4f} MJ/kg'
 
 
 # ====================================================================
 # 3. SECOND LAW BOUNDS (BOTH CYCLES)
 # ====================================================================
+
 
 def _second_law_case(label):
     """Build one of the Second Law operating points by label."""
@@ -264,34 +269,39 @@ class TestSecondLawBounds:
     that would violate the Second Law of thermodynamics.
     """
 
-    @pytest.mark.parametrize('label', [
-        'binary 480C/10MPa',
-        'flash h=2-phase/5MPa',
-        'binary 440C/4MPa',
-    ])
+    @pytest.mark.parametrize(
+        'label',
+        [
+            'binary 480C/10MPa',
+            'flash h=2-phase/5MPa',
+            'binary 440C/4MPa',
+        ],
+    )
     def test_utilization_efficiency_between_zero_and_one(self, label):
         """0 < eta_u < 1 at every feasible operating point."""
         r = power_cycle_analysis(_second_law_case(label))
         assert r['success'], 'analysis succeeded'
-        assert 0 < r['eta_utilization'] < 1.0, \
-            f'eta_u = {r["eta_utilization"]:.3f}'
+        assert 0 < r['eta_utilization'] < 1.0, f'eta_u = {r["eta_utilization"]:.3f}'
 
-    @pytest.mark.parametrize('label', [
-        'binary 480C/10MPa',
-        'flash h=2-phase/5MPa',
-        'binary 440C/4MPa',
-    ])
+    @pytest.mark.parametrize(
+        'label',
+        [
+            'binary 480C/10MPa',
+            'flash h=2-phase/5MPa',
+            'binary 440C/4MPa',
+        ],
+    )
     def test_exergy_rate_is_positive(self, label):
         """The inlet exergy rate must be strictly positive."""
         r = power_cycle_analysis(_second_law_case(label))
         assert r['success'], 'analysis succeeded'
-        assert r['exergy_rate_MW'] > 0, \
-            f'E = {r["exergy_rate_MW"]:.2f} MW'
+        assert r['exergy_rate_MW'] > 0, f'E = {r["exergy_rate_MW"]:.2f} MW'
 
 
 # ====================================================================
 # 4. DIPIPPO EQUATION: OUTLET ENTHALPY BOUNDS
 # ====================================================================
+
 
 def _dipippo_expansion(P_in_MPa):
     """Expand saturated vapor at P_in and return the state set."""
@@ -315,33 +325,21 @@ class TestDiPippoOutletEnthalpy:
     result between the ideal (isentropic) and no-work limits.
     """
 
-    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0],
-                             ids=['1 MPa sat vapor',
-                                  '5 MPa sat vapor',
-                                  '10 MPa sat vapor'])
+    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0], ids=['1 MPa sat vapor', '5 MPa sat vapor', '10 MPa sat vapor'])
     def test_outlet_enthalpy_between_isentropic_and_inlet(self, P_in):
         """h_is < h_c < h_in for every inlet pressure."""
         h_in, h_is, h_f, h_g, h_c = _dipippo_expansion(P_in)
-        assert h_is < h_c < h_in, \
-            (f'h_is={h_is/1e3:.1f}, h_c={h_c/1e3:.1f}, '
-             f'h_in={h_in/1e3:.1f}')
+        assert h_is < h_c < h_in, f'h_is={h_is / 1e3:.1f}, h_c={h_c / 1e3:.1f}, h_in={h_in / 1e3:.1f}'
 
-    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0],
-                             ids=['1 MPa sat vapor',
-                                  '5 MPa sat vapor',
-                                  '10 MPa sat vapor'])
+    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0], ids=['1 MPa sat vapor', '5 MPa sat vapor', '10 MPa sat vapor'])
     def test_exit_quality_between_zero_and_one(self, P_in):
         """Exit quality should be between 0 and 1."""
         h_in, h_is, h_f, h_g, h_c = _dipippo_expansion(P_in)
         x_c = (h_c - h_f) / (h_g - h_f)
         assert 0 < x_c < 1, f'x = {x_c:.3f}'
 
-    @pytest.mark.parametrize('eta_td', [0.85, 0.75], ids=['eta_td=0.85',
-                                                         'eta_td=0.75'])
-    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0],
-                             ids=['1 MPa sat vapor',
-                                  '5 MPa sat vapor',
-                                  '10 MPa sat vapor'])
+    @pytest.mark.parametrize('eta_td', [0.85, 0.75], ids=['eta_td=0.85', 'eta_td=0.75'])
+    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0], ids=['1 MPa sat vapor', '5 MPa sat vapor', '10 MPa sat vapor'])
     def test_outlet_satisfies_the_baumann_rule(self, P_in, eta_td):
         """
         Eq. 5.15 is the solution of the Baumann rule for a saturated
@@ -351,8 +349,7 @@ class TestDiPippoOutletEnthalpy:
         h_in, h_is, h_f, h_g, _ = _dipippo_expansion(P_in)
         h_c = _dipippo_outlet_enthalpy(h_in, h_is, h_f, h_g, eta_td)
         x_c = (h_c - h_f) / (h_g - h_f)
-        assert h_in - h_c == pytest.approx(
-            eta_td * (1.0 + x_c) / 2.0 * (h_in - h_is), rel=1e-12)
+        assert h_in - h_c == pytest.approx(eta_td * (1.0 + x_c) / 2.0 * (h_in - h_is), rel=1e-12)
 
     def test_saturated_steam_from_1_MPa_to_10_kPa(self):
         """
@@ -363,13 +360,13 @@ class TestDiPippoOutletEnthalpy:
         eta_tw = 0.787), through the turbine model the flash cycle
         and dry_steam_specific_work use.
         """
-        assert dry_steam_specific_work(1.0) * 1e3 == pytest.approx(
-            545.0, abs=0.5), 'kJ/kg'
+        assert dry_steam_specific_work(1.0) * 1e3 == pytest.approx(545.0, abs=0.5), 'kJ/kg'
 
 
 # ====================================================================
 # 5. FLASH CYCLE: MONOTONIC POWER WITH ENTHALPY
 # ====================================================================
+
 
 def test_flash_power_increases_with_enthalpy():
     """
@@ -394,13 +391,13 @@ def test_flash_power_increases_with_enthalpy():
             powers.append(np.nan)
 
     valid = [p for p in powers if not np.isnan(p)]
-    assert all(valid[i] <= valid[i+1] for i in range(len(valid)-1)), \
-        f'powers = {[f"{p:.2f}" for p in valid]}'
+    assert all(valid[i] <= valid[i + 1] for i in range(len(valid) - 1)), f'powers = {[f"{p:.2f}" for p in valid]}'
 
 
 # ====================================================================
 # 6. BINARY CYCLE: HIGHER TEMPERATURE -> MORE POWER
 # ====================================================================
+
 
 def test_binary_power_increases_with_temperature():
     """
@@ -414,8 +411,7 @@ def test_binary_power_increases_with_temperature():
     temps = [380, 420, 460, 500, 540]
     bin_powers = []
     for T in temps:
-        r = power_cycle_analysis(
-            _mock_cm(m_bin, P_bin, _h_MJkg(T, P_bin)))
+        r = power_cycle_analysis(_mock_cm(m_bin, P_bin, _h_MJkg(T, P_bin)))
         if r['success'] and r['cycle'] == 'binary':
             bin_powers.append(r['power_MWe'])
         else:
@@ -423,14 +419,15 @@ def test_binary_power_increases_with_temperature():
 
     valid_bp = [p for p in bin_powers if not np.isnan(p)]
     assert len(valid_bp) >= 3, f'{len(valid_bp)} binary points'
-    assert all(valid_bp[i] <= valid_bp[i+1]
-               for i in range(len(valid_bp)-1)), \
+    assert all(valid_bp[i] <= valid_bp[i + 1] for i in range(len(valid_bp) - 1)), (
         f'powers = {[f"{p:.2f}" for p in valid_bp]}'
+    )
 
 
 # ====================================================================
 # 7. EDGE CASES AND INFEASIBLE CONDITIONS
 # ====================================================================
+
 
 class TestEdgeCases:
     """Infeasible wellhead states must fail instead of guessing."""
@@ -445,31 +442,26 @@ class TestEdgeCases:
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', RuntimeWarning)
             r = power_cycle_analysis(_mock_cm(50.0, 0.5, 2.5))
-        assert not r['success'], \
-            f"got success={r['success']}, cycle={r['cycle']}"
+        assert not r['success'], f'got success={r["success"]}, cycle={r["cycle"]}'
 
     def test_subcooled_liquid_fails(self):
         """Subcooled liquid: h well below h_f at flash pressure."""
         h_f_1MPa = _h_saturated_MJkg(1.0, 0)
         h_sub = h_f_1MPa * 0.5  # clearly subcooled
         r = power_cycle_analysis(_mock_cm(50.0, 5.0, h_sub))
-        assert not r['success'], \
-            f'h={h_sub:.3f} MJ/kg, h_f(1MPa)={h_f_1MPa:.3f}'
+        assert not r['success'], f'h={h_sub:.3f} MJ/kg, h_f(1MPa)={h_f_1MPa:.3f}'
 
     def test_cold_fluid_fails(self):
         """Very cold fluid (T < 120 C) -> should fail."""
-        r = power_cycle_analysis(
-            _mock_cm(50.0, 5.0, _h_MJkg(100.0, 5.0)))
+        r = power_cycle_analysis(_mock_cm(50.0, 5.0, _h_MJkg(100.0, 5.0)))
         assert not r['success']
 
     def test_missing_mass_flow_key_fails(self):
         """Missing required key -> should fail gracefully."""
-        r = power_cycle_analysis({'whp_MPa': 10.0,
-                                  'h_surface_MJkg': 3.0})
+        r = power_cycle_analysis({'whp_MPa': 10.0, 'h_surface_MJkg': 3.0})
         assert not r['success']
 
-    @pytest.mark.parametrize('P_whp', [0.3, 0.5],
-                             ids=['0.3 MPa wellhead', '0.5 MPa wellhead'])
+    @pytest.mark.parametrize('P_whp', [0.3, 0.5], ids=['0.3 MPa wellhead', '0.5 MPa wellhead'])
     def test_binary_working_fluid_that_cannot_boil_fails(self, P_whp):
         """
         A wellhead 60 kJ/kg above saturation at 0.3 or 0.5 MPa (161 or
@@ -483,8 +475,7 @@ class TestEdgeCases:
             r = power_cycle_analysis(_mock_cm(10.0, P_whp, h_MJkg))
         assert r['cycle'] == 'binary' and not r['success'], r
         assert np.isnan(r['power_MWe'])
-        assert any('Binary cycle infeasible' in str(w.message)
-                   for w in caught), [str(w.message) for w in caught]
+        assert any('Binary cycle infeasible' in str(w.message) for w in caught), [str(w.message) for w in caught]
 
     def test_binary_working_fluid_that_boils_still_runs(self):
         """At 0.7 MPa the same superheat (190 C) boils it: the cycle runs."""
@@ -500,6 +491,7 @@ class TestEdgeCases:
 # 8. BAUMANN RULE: WET TURBINE EFFICIENCY
 # ====================================================================
 
+
 class TestBaumannRule:
     """
     The Baumann rule (DiPippo, 2012, Eq. 5.12) gives eta_tw for
@@ -511,23 +503,21 @@ class TestBaumannRule:
 
     def test_dry_exhaust_keeps_dry_efficiency(self):
         """x=1.0 -> eta = eta_td."""
-        assert _baumann_efficiency(0.85, 1.0) == pytest.approx(0.85,
-                                                               abs=1e-10)
+        assert _baumann_efficiency(0.85, 1.0) == pytest.approx(0.85, abs=1e-10)
 
     def test_quality_085_gives_0786(self):
         """x=0.85 -> eta = 0.786."""
-        assert _baumann_efficiency(0.85, 0.85) == pytest.approx(
-            0.85 * 1.85 / 2, abs=1e-10)
+        assert _baumann_efficiency(0.85, 0.85) == pytest.approx(0.85 * 1.85 / 2, abs=1e-10)
 
     def test_saturated_liquid_exhaust_halves_efficiency(self):
         """x=0.0 -> eta = eta_td/2."""
-        assert _baumann_efficiency(0.85, 0.0) == pytest.approx(0.425,
-                                                               abs=1e-10)
+        assert _baumann_efficiency(0.85, 0.0) == pytest.approx(0.425, abs=1e-10)
 
 
 # ====================================================================
 # 9. FEEDZONE EXERGY WITH P_BH
 # ====================================================================
+
 
 class TestFeedzoneExergy:
     """
@@ -544,38 +534,28 @@ class TestFeedzoneExergy:
     def test_feedzone_exergy_with_bottomhole_pressure(self):
         """With P_bh: full feedzone state."""
         h_wh, h_fz = self._states()
-        r_full = power_cycle_analysis(
-            _mock_cm(48.0, 4.0, h_wh,
-                     h_feedzone_MJkg=h_fz, P_bh_MPa=25.0))
-        assert not np.isnan(r_full['eta_utilization_fz']), \
-            f"eta_u_fz = {r_full['eta_utilization_fz']}"
+        r_full = power_cycle_analysis(_mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz, P_bh_MPa=25.0))
+        assert not np.isnan(r_full['eta_utilization_fz']), f'eta_u_fz = {r_full["eta_utilization_fz"]}'
 
     def test_feedzone_exergy_without_bottomhole_pressure(self):
         """Without P_bh: falls back to P_whp."""
         h_wh, h_fz = self._states()
-        r_no_pbh = power_cycle_analysis(
-            _mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz))
+        r_no_pbh = power_cycle_analysis(_mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz))
         assert not np.isnan(r_no_pbh['eta_utilization_fz'])
 
     def test_bottomhole_pressure_changes_feedzone_exergy(self):
         """The two should differ because entropy depends on pressure."""
         h_wh, h_fz = self._states()
-        r_full = power_cycle_analysis(
-            _mock_cm(48.0, 4.0, h_wh,
-                     h_feedzone_MJkg=h_fz, P_bh_MPa=25.0))
-        r_no_pbh = power_cycle_analysis(
-            _mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz))
-        assert abs(r_full['exergy_rate_fz_MW']
-                   - r_no_pbh['exergy_rate_fz_MW']) > 0.01, \
-            (f"E_fz(P_bh)={r_full['exergy_rate_fz_MW']:.2f}, "
-             f"E_fz(P_whp)={r_no_pbh['exergy_rate_fz_MW']:.2f}")
+        r_full = power_cycle_analysis(_mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz, P_bh_MPa=25.0))
+        r_no_pbh = power_cycle_analysis(_mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz))
+        assert abs(r_full['exergy_rate_fz_MW'] - r_no_pbh['exergy_rate_fz_MW']) > 0.01, (
+            f'E_fz(P_bh)={r_full["exergy_rate_fz_MW"]:.2f}, E_fz(P_whp)={r_no_pbh["exergy_rate_fz_MW"]:.2f}'
+        )
 
     def test_both_exergy_rates_positive_and_finite(self):
         """Wellhead and feedzone exergy rates stay in (0, 500) MW."""
         h_wh, h_fz = self._states()
-        r_full = power_cycle_analysis(
-            _mock_cm(48.0, 4.0, h_wh,
-                     h_feedzone_MJkg=h_fz, P_bh_MPa=25.0))
+        r_full = power_cycle_analysis(_mock_cm(48.0, 4.0, h_wh, h_feedzone_MJkg=h_fz, P_bh_MPa=25.0))
         assert 0 < r_full['exergy_rate_MW'] < 500
         assert 0 < r_full['exergy_rate_fz_MW'] < 500
 
@@ -590,6 +570,7 @@ class TestFeedzoneExergy:
 # 10. THERMAL EFFICIENCY IS NAN FOR FLASH, REAL FOR BINARY
 # ====================================================================
 
+
 class TestThermalEfficiencyDefinition:
     """
     Flash plants are not closed thermodynamic cycles, so thermal
@@ -599,15 +580,12 @@ class TestThermalEfficiencyDefinition:
 
     def test_binary_thermal_efficiency_is_real(self):
         """Binary: eta_th is real."""
-        r_bin = power_cycle_analysis(
-            _mock_cm(30.0, 10.0, _h_MJkg(480, 10.0)))
-        assert not np.isnan(r_bin['eta_thermal']), \
-            f"eta_th = {r_bin['eta_thermal']}"
+        r_bin = power_cycle_analysis(_mock_cm(30.0, 10.0, _h_MJkg(480, 10.0)))
+        assert not np.isnan(r_bin['eta_thermal']), f'eta_th = {r_bin["eta_thermal"]}'
 
     def test_flash_thermal_efficiency_is_nan(self):
         """Flash: eta_th is NaN."""
-        r_fl = power_cycle_analysis(
-            _mock_cm(50.0, 5.0, _h_two_phase_MJkg(5.0)))
+        r_fl = power_cycle_analysis(_mock_cm(50.0, 5.0, _h_two_phase_MJkg(5.0)))
         assert np.isnan(r_fl['eta_thermal'])
 
 
@@ -615,14 +593,13 @@ class TestThermalEfficiencyDefinition:
 # 12. TURBINE EXIT QUALITY WARNING THRESHOLD
 # ====================================================================
 
+
 def _expand_saturated_vapor(P_in_MPa, pp=None):
     """Run the two-stage turbine on saturated vapor at P_in."""
     h_in = CP.PropsSI('H', 'P', P_in_MPa * 1e6, 'Q', 1, 'Water')
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
-        r = _two_stage_turbine(1.0, h_in, P_in_MPa,
-                               pp if pp is not None
-                               else DEFAULT_POWER_PARAMS)
+        r = _two_stage_turbine(1.0, h_in, P_in_MPa, pp if pp is not None else DEFAULT_POWER_PARAMS)
     return r, caught
 
 
@@ -640,23 +617,21 @@ class TestTurbineExitQualityWarning:
     warning mechanism itself can be tested deterministically.
     """
 
-    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0],
-                             ids=['sat. vapor at 1 MPa',
-                                  'sat. vapor at 5 MPa',
-                                  'sat. vapor at 10 MPa'])
+    @pytest.mark.parametrize(
+        'P_in', [1.0, 5.0, 10.0], ids=['sat. vapor at 1 MPa', 'sat. vapor at 5 MPa', 'sat. vapor at 10 MPa']
+    )
     def test_turbine_calculation_succeeded(self, P_in):
         """The two-stage expansion converges at every pressure."""
         r, caught = _expand_saturated_vapor(P_in)
         assert r['success']
 
-    @pytest.mark.parametrize('P_in', [1.0, 5.0, 10.0],
-                             ids=['sat. vapor at 1 MPa',
-                                  'sat. vapor at 5 MPa',
-                                  'sat. vapor at 10 MPa'])
+    @pytest.mark.parametrize(
+        'P_in', [1.0, 5.0, 10.0], ids=['sat. vapor at 1 MPa', 'sat. vapor at 5 MPa', 'sat. vapor at 10 MPa']
+    )
     def test_exit_quality_in_range(self, P_in):
         """x_exit stays inside the two-phase dome."""
         r, caught = _expand_saturated_vapor(P_in)
-        assert 0.0 < r['x_exit'] < 1.0, f"x_exit = {r['x_exit']:.3f}"
+        assert 0.0 < r['x_exit'] < 1.0, f'x_exit = {r["x_exit"]:.3f}'
 
     def test_no_moisture_warning_at_the_cycle_inlet_pressure(self):
         """
@@ -670,12 +645,9 @@ class TestTurbineExitQualityWarning:
         """
         r, caught = _expand_saturated_vapor(1.0)
         moist_warns = _moisture_warnings(caught)
-        assert len(moist_warns) == 0, \
-            f'warnings = {[str(x.message) for x in moist_warns]}'
+        assert len(moist_warns) == 0, f'warnings = {[str(x.message) for x in moist_warns]}'
 
-    @pytest.mark.parametrize('P_in', [5.0, 10.0],
-                             ids=['sat. vapor at 5 MPa',
-                                  'sat. vapor at 10 MPa'])
+    @pytest.mark.parametrize('P_in', [5.0, 10.0], ids=['sat. vapor at 5 MPa', 'sat. vapor at 10 MPa'])
     def test_moisture_warning_at_elevated_inlet_pressure(self, P_in):
         """
         The warning does fire for wetter expansions.
@@ -688,8 +660,7 @@ class TestTurbineExitQualityWarning:
         """
         r, caught = _expand_saturated_vapor(P_in)
         moist_warns = _moisture_warnings(caught)
-        assert len(moist_warns) > 0, \
-            f"x_exit = {r['x_exit']:.3f} but no warning was raised"
+        assert len(moist_warns) > 0, f'x_exit = {r["x_exit"]:.3f} but no warning was raised'
 
     def test_forced_moisture_threshold_warning_triggered(self):
         """
@@ -703,8 +674,7 @@ class TestTurbineExitQualityWarning:
 
         r_warn, caught = _expand_saturated_vapor(1.0, pp_warn)
         moist_warns = _moisture_warnings(caught)
-        assert len(moist_warns) > 0, \
-            f'warnings = {[str(x.message) for x in moist_warns]}'
+        assert len(moist_warns) > 0, f'warnings = {[str(x.message) for x in moist_warns]}'
 
     def test_forced_warning_case_still_returns_success(self):
         """The moisture warning is advisory, not a failure."""
@@ -719,6 +689,7 @@ class TestTurbineExitQualityWarning:
 # ====================================================================
 # 8. DRY-STEAM SPECIFIC WORK
 # ====================================================================
+
 
 class TestDrySteamSpecificWork:
     """
@@ -746,8 +717,7 @@ class TestDrySteamSpecificWork:
         work = np.array([dry_steam_specific_work(P) for P in pressures])
         assert np.all(np.isfinite(work)), work
         assert np.all(np.diff(work) > 0), f'not monotone: {work}'
-        assert 0.3 < work[0] < 0.5 and 0.5 < work[-1] < 0.8, \
-            f'plausible MJ/kg range: {work}'
+        assert 0.3 < work[0] < 0.5 and 0.5 < work[-1] < 0.8, f'plausible MJ/kg range: {work}'
         peak = max(dry_steam_specific_work(P) for P in (5.0, 7.0, 10.0, 15.0))
         assert dry_steam_specific_work(20.0) < peak, 'falls off above'
         assert dry_steam_specific_work(22.0) < dry_steam_specific_work(20.0)
@@ -771,9 +741,9 @@ class TestDrySteamSpecificWork:
         h_g = CP.PropsSI('H', 'P', 1e6, 'Q', 1, 'Water')
         r = _flash_cycle(10.0, h_g, 1.0, pp)
         assert r['success'], r
-        assert dry_steam_specific_work(1.0) == pytest.approx(
-            r['power_MWe'] / 10.0, rel=1e-9), \
+        assert dry_steam_specific_work(1.0) == pytest.approx(r['power_MWe'] / 10.0, rel=1e-9), (
             'specific work equals the flash cycle output per kg'
+        )
 
     def test_honours_the_turbine_parameters(self):
         """A lower dry efficiency and a higher condenser pressure cut work."""
@@ -786,10 +756,13 @@ class TestDrySteamSpecificWork:
 # 9. TWO-STAGE TURBINE: DRY-STAGE LOSSES CARRIED INTO THE WET STAGE
 # ====================================================================
 
+
 def _superheated_inlet(T_C, P_MPa=1.0):
     """(h, s) of a superheated turbine inlet [J/kg, J/(kg.K)]."""
-    return (CP.PropsSI('H', 'T', T_C + 273.15, 'P', P_MPa * 1e6, 'Water'),
-            CP.PropsSI('S', 'T', T_C + 273.15, 'P', P_MPa * 1e6, 'Water'))
+    return (
+        CP.PropsSI('H', 'T', T_C + 273.15, 'P', P_MPa * 1e6, 'Water'),
+        CP.PropsSI('S', 'T', T_C + 273.15, 'P', P_MPa * 1e6, 'Water'),
+    )
 
 
 def _isentrope_h(s, P_MPa):
@@ -814,12 +787,10 @@ class TestDryStageLossesCarriedIntoWetStage:
     P_COND = DEFAULT_POWER_PARAMS['P_condenser_MPa']
 
     @pytest.mark.parametrize('T_C', [250.0, 386.0, 450.0])
-    def test_dry_stage_ends_where_the_actual_line_meets_saturation(
-            self, T_C):
+    def test_dry_stage_ends_where_the_actual_line_meets_saturation(self, T_C):
         """h_a(P_sat) = h_g(P_sat), below the isentrope's crossing."""
         h_in, s_in = _superheated_inlet(T_C)
-        P_sat = _dry_stage_end_pressure(h_in, s_in, 1.0, self.P_COND,
-                                        self.ETA)
+        P_sat = _dry_stage_end_pressure(h_in, s_in, 1.0, self.P_COND, self.ETA)
         h_actual = h_in - self.ETA * (h_in - _isentrope_h(s_in, P_sat))
         assert h_actual == pytest.approx(_h_g(P_sat), abs=1.0)
         # the inlet isentrope is still superheated there
@@ -829,19 +800,15 @@ class TestDryStageLossesCarriedIntoWetStage:
     def test_wet_stage_starts_from_the_actual_dry_stage_exit(self, T_C):
         """Work = dry stage to h_g(P_sat) + Eq. 5.15 from there."""
         h_in, s_in = _superheated_inlet(T_C)
-        P_sat = _dry_stage_end_pressure(h_in, s_in, 1.0, self.P_COND,
-                                        self.ETA)
+        P_sat = _dry_stage_end_pressure(h_in, s_in, 1.0, self.P_COND, self.ETA)
         h_wet_in = _h_g(P_sat)
         s_wet_in = CP.PropsSI('S', 'P', P_sat * 1e6, 'Q', 1, 'Water')
         h_f_c = CP.PropsSI('H', 'P', self.P_COND * 1e6, 'Q', 0, 'Water')
         h_g_c = _h_g(self.P_COND)
-        h_out = _dipippo_outlet_enthalpy(
-            h_wet_in, _isentrope_h(s_wet_in, self.P_COND), h_f_c, h_g_c,
-            self.ETA)
+        h_out = _dipippo_outlet_enthalpy(h_wet_in, _isentrope_h(s_wet_in, self.P_COND), h_f_c, h_g_c, self.ETA)
         r = _two_stage_turbine(1.0, h_in, 1.0, self.PP)
         assert r['success']
-        assert r['power_MWe'] * 1e6 == pytest.approx(h_in - h_out,
-                                                     rel=1e-9)
+        assert r['power_MWe'] * 1e6 == pytest.approx(h_in - h_out, rel=1e-9)
         assert r['h_exit_MJkg'] * 1e6 == pytest.approx(h_out, rel=1e-9)
 
     def test_expansion_that_stays_dry_has_no_wet_stage(self):
@@ -850,12 +817,10 @@ class TestDryStageLossesCarriedIntoWetStage:
         10 kPa condenser: the whole expansion is dry, at eta_td.
         """
         h_in, s_in = _superheated_inlet(500.0)
-        assert _dry_stage_end_pressure(h_in, s_in, 1.0, self.P_COND,
-                                       self.ETA) is None
+        assert _dry_stage_end_pressure(h_in, s_in, 1.0, self.P_COND, self.ETA) is None
         r = _two_stage_turbine(1.0, h_in, 1.0, self.PP)
         assert r['success'] and r['x_exit'] == 1.0
-        assert r['power_MWe'] * 1e6 == pytest.approx(
-            self.ETA * (h_in - _isentrope_h(s_in, self.P_COND)), rel=1e-9)
+        assert r['power_MWe'] * 1e6 == pytest.approx(self.ETA * (h_in - _isentrope_h(s_in, self.P_COND)), rel=1e-9)
 
     @pytest.mark.parametrize('T_C', [250.0, 386.0, 450.0])
     def test_carrying_the_losses_never_loses_work(self, T_C):
@@ -865,13 +830,10 @@ class TestDryStageLossesCarriedIntoWetStage:
         at 386 C, 740.4 kJ/kg against 753.7 kJ/kg.
         """
         h_in, s_in = _superheated_inlet(T_C)
-        P_iso = brentq(lambda P: _isentrope_h(s_in, P) - _h_g(P),
-                       self.P_COND, 1.0, xtol=1e-9)
+        P_iso = brentq(lambda P: _isentrope_h(s_in, P) - _h_g(P), self.P_COND, 1.0, xtol=1e-9)
         h_f_c = CP.PropsSI('H', 'P', self.P_COND * 1e6, 'Q', 0, 'Water')
         h_g_c = _h_g(self.P_COND)
-        h_out_old = _dipippo_outlet_enthalpy(
-            _h_g(P_iso), _isentrope_h(s_in, self.P_COND), h_f_c, h_g_c,
-            self.ETA)
+        h_out_old = _dipippo_outlet_enthalpy(_h_g(P_iso), _isentrope_h(s_in, self.P_COND), h_f_c, h_g_c, self.ETA)
         w_old = self.ETA * (h_in - _h_g(P_iso)) + (_h_g(P_iso) - h_out_old)
         w_new = _two_stage_turbine(1.0, h_in, 1.0, self.PP)['power_MWe'] * 1e6
         assert w_new >= w_old
@@ -881,6 +843,5 @@ class TestDryStageLossesCarriedIntoWetStage:
         """Second law across the whole turbine."""
         h_in, s_in = _superheated_inlet(T_C)
         r = _two_stage_turbine(1.0, h_in, 1.0, self.PP)
-        s_out = CP.PropsSI('S', 'H', r['h_exit_MJkg'] * 1e6,
-                           'P', self.P_COND * 1e6, 'Water')
+        s_out = CP.PropsSI('S', 'H', r['h_exit_MJkg'] * 1e6, 'P', self.P_COND * 1e6, 'Water')
         assert s_out >= s_in

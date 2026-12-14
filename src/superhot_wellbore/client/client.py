@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Superhot Wellbore Client
 =========================
@@ -78,13 +77,12 @@ from ..wellbore_physics import fluid_properties_Ph
 from . import pump as pump_module
 from . import results as results_module
 from .config import CoupledWellboreRequest
-from .results import (ProductionProfile, TimestepResult,
-                      interpolate_timesteps)
-
+from .results import ProductionProfile, TimestepResult, interpolate_timesteps
 
 # ====================================================================
 # HELPERS
 # ====================================================================
+
 
 def _as_float(value):
     """Convert a possibly missing numeric value to float, None -> NaN."""
@@ -104,6 +102,7 @@ def _is_finite(value):
 # ====================================================================
 # CLIENT
 # ====================================================================
+
 
 class CoupledWellboreClient:
     """
@@ -156,12 +155,12 @@ class CoupledWellboreClient:
         depth = well.depth_m
 
         if depth is None:
-            depth = core.depth_for_pressure(
-                self.request.reservoir.P_reservoir_MPa)
+            depth = core.depth_for_pressure(self.request.reservoir.P_reservoir_MPa)
             self.notes.append(
                 f'Well depth derived from the initial reservoir '
                 f'pressure ({self.request.reservoir.P_reservoir_MPa:g} '
-                f'MPa) as {depth:.0f} m')
+                f'MPa) as {depth:.0f} m'
+            )
 
         # The wellbore model marches on an integer depth grid, so the
         # depth must be a whole number of integration steps.
@@ -171,7 +170,8 @@ class CoupledWellboreClient:
             self.notes.append(
                 f'Well depth snapped from {depth:.1f} m to '
                 f'{snapped:.1f} m, a whole number of {step:g} m '
-                f'wellbore integration steps')
+                f'wellbore integration steps'
+            )
         return float(snapped)
 
     def _well_params(self):
@@ -200,15 +200,11 @@ class CoupledWellboreClient:
 
         if key not in self._rock_cache:
             if config.mode == 'linear':
-                profile = core.rock_temperature_linear(
-                    well_params, T_reservoir_C, config.T_surface_C)
+                profile = core.rock_temperature_linear(well_params, T_reservoir_C, config.T_surface_C)
             elif config.mode == 'boiling':
-                profile = core.rock_temperature_boiling(
-                    well_params, config.surface_pressure_MPa,
-                    config.T_surface_C)
+                profile = core.rock_temperature_boiling(well_params, config.surface_pressure_MPa, config.T_surface_C)
             else:
-                profile = core.rock_temperature_from_user(
-                    well_params, config.user_profile())
+                profile = core.rock_temperature_from_user(well_params, config.user_profile())
             self._rock_cache[key] = profile
 
         return self._rock_cache[key]
@@ -217,9 +213,9 @@ class CoupledWellboreClient:
     # Single coupled-model solve
     # ----------------------------------------------------------------
 
-    def solve_state(self, P_reservoir_MPa, T_reservoir_C,
-                    previous_solution=None, mass_flow_kgs=None,
-                    feedzone_state=None):
+    def solve_state(
+        self, P_reservoir_MPa, T_reservoir_C, previous_solution=None, mass_flow_kgs=None, feedzone_state=None
+    ):
         """
         Solve the coupled model at one far-field reservoir state.
 
@@ -288,11 +284,12 @@ class CoupledWellboreClient:
                         well_params=well_params,
                         previous_solution=previous_solution,
                         tolerance_MPa=solver.tolerance_MPa,
-                        verbose=solver.verbose)
+                        verbose=solver.verbose,
+                    )
                 elif prescribed_inflow:
                     raw = self._solve_prescribed_inflow(
-                        mass_flow_kgs, P_reservoir_MPa, feedzone_state,
-                        rock_temperatures, well_params)
+                        mass_flow_kgs, P_reservoir_MPa, feedzone_state, rock_temperatures, well_params
+                    )
                 elif pump_cfg.mode == 'never':
                     raw = core.coupled_model(
                         mass_flow_rate=mass_flow_kgs,
@@ -300,28 +297,29 @@ class CoupledWellboreClient:
                         T_reservoir_C=T_reservoir_C,
                         rock_temperatures=rock_temperatures,
                         reservoir_params=reservoir_params,
-                        well_params=well_params)
+                        well_params=well_params,
+                    )
                 else:
                     raw = self._solve_darcy_pumped(
-                        mass_flow_kgs, P_reservoir_MPa, T_reservoir_C,
-                        rock_temperatures, reservoir_params, well_params)
+                        mass_flow_kgs, P_reservoir_MPa, T_reservoir_C, rock_temperatures, reservoir_params, well_params
+                    )
             except Exception as exc:
                 result = TimestepResult(
                     P_reservoir_MPa=float(P_reservoir_MPa),
                     T_reservoir_C=float(T_reservoir_C),
                     solved=True,
-                    message=f'{type(exc).__name__}: {exc}')
+                    message=f'{type(exc).__name__}: {exc}',
+                )
                 return result, None
 
         result = self._translate(raw, P_reservoir_MPa, T_reservoir_C)
         if result.success:
-            (result.power_MWe, result.cycle, result.eta_utilization,
-             result.exergy_rate_MW) = self._power_cycle(raw)
+            (result.power_MWe, result.cycle, result.eta_utilization, result.exergy_rate_MW) = self._power_cycle(raw)
         return result, raw
 
-    def _solve_darcy_pumped(self, mass_flow_kgs, P_reservoir_MPa,
-                            T_reservoir_C, rock_temperatures,
-                            reservoir_params, well_params):
+    def _solve_darcy_pumped(
+        self, mass_flow_kgs, P_reservoir_MPa, T_reservoir_C, rock_temperatures, reservoir_params, well_params
+    ):
         """
         Darcy inflow followed by the pump stage.
 
@@ -330,9 +328,7 @@ class CoupledWellboreClient:
         delegated to pump.solve_pumped_state, which reproduces
         coupled_model()'s values for a self-flowing well.
         """
-        bh = core.bottomhole_pressure(
-            mass_flow_kgs, P_reservoir_MPa, T_reservoir_C,
-            reservoir_params, well_params)
+        bh = core.bottomhole_pressure(mass_flow_kgs, P_reservoir_MPa, T_reservoir_C, reservoir_params, well_params)
         return pump_module.solve_pumped_state(
             P_fz_MPa=bh['P_bh_MPa'],
             h_fz_Jkg=bh['h_feedzone_Jkg'],
@@ -343,11 +339,10 @@ class CoupledWellboreClient:
             P_farfield_MPa=P_reservoir_MPa,
             T_feedzone_C=bh['T_feedzone_C'],
             power_params=self.request.power_cycle.to_params(),
-            dP_reservoir_MPa=bh['dP_reservoir_MPa'])
+            dP_reservoir_MPa=bh['dP_reservoir_MPa'],
+        )
 
-    def _solve_prescribed_inflow(self, mass_flow_kgs, P_reservoir_MPa,
-                                 feedzone_state, rock_temperatures,
-                                 well_params):
+    def _solve_prescribed_inflow(self, mass_flow_kgs, P_reservoir_MPa, feedzone_state, rock_temperatures, well_params):
         """
         Pump stage from a prescribed feedzone state, no Darcy model.
 
@@ -366,7 +361,8 @@ class CoupledWellboreClient:
             pump_cfg=self.request.pump,
             P_farfield_MPa=P_reservoir_MPa,
             T_feedzone_C=feedzone['temperature_K'] - 273.15,
-            power_params=self.request.power_cycle.to_params())
+            power_params=self.request.power_cycle.to_params(),
+        )
 
     def _feedzone_state_at(self, time_yr):
         """Prescribed (P_fz_MPa, h_fz_MJkg) at one time, or None."""
@@ -377,28 +373,22 @@ class CoupledWellboreClient:
 
     def _translate(self, raw, P_reservoir_MPa, T_reservoir_C):
         """Convert a reservoir.py output dict into a TimestepResult."""
-        result = TimestepResult(
-            P_reservoir_MPa=float(P_reservoir_MPa),
-            T_reservoir_C=float(T_reservoir_C),
-            solved=True)
+        result = TimestepResult(P_reservoir_MPa=float(P_reservoir_MPa), T_reservoir_C=float(T_reservoir_C), solved=True)
 
         if not raw:
             result.message = 'the coupled model returned no result'
             return result
 
-        result.mass_flow_kgs = _as_float(
-            raw.get('mass_flow_kgs', raw.get('flow_rate_kg_s')))
+        result.mass_flow_kgs = _as_float(raw.get('mass_flow_kgs', raw.get('flow_rate_kg_s')))
         result.whp_MPa = _as_float(raw.get('whp_MPa'))
         result.T_wellhead_C = _as_float(raw.get('T_surface_C'))
         result.h_wellhead_MJkg = _as_float(raw.get('h_surface_MJkg'))
         result.T_feedzone_C = _as_float(raw.get('T_feedzone_C'))
         result.h_feedzone_MJkg = _as_float(raw.get('h_feedzone_MJkg'))
         result.P_bh_MPa = _as_float(raw.get('P_bh_MPa'))
-        result.dP_reservoir_MPa = _as_float(
-            raw.get('dP_reservoir_MPa'))
+        result.dP_reservoir_MPa = _as_float(raw.get('dP_reservoir_MPa'))
         result.choked = bool(raw.get('choked', False))
-        result.converged = bool(
-            raw.get('converged', raw.get('success', False)))
+        result.converged = bool(raw.get('converged', raw.get('success', False)))
 
         # Pump stage keys (pump.solve_pumped_state); absent from a
         # plain reservoir.py dict, which describes a self-flowing well.
@@ -412,47 +402,45 @@ class CoupledWellboreClient:
         result.self_flowing = bool(raw.get('self_flowing', False))
         result.wellhead_phase = str(raw.get('wellhead_phase') or '')
         result.wellhead_quality = _as_float(raw.get('wellhead_quality'))
-        result.dry_steam_work_MJkg = _as_float(
-            raw.get('dry_steam_work_MJkg'))
-        result.pump_flags = [str(flag) for flag in raw.get('pump_flags')
-                             or []]
+        result.dry_steam_work_MJkg = _as_float(raw.get('dry_steam_work_MJkg'))
+        result.pump_flags = [str(flag) for flag in raw.get('pump_flags') or []]
 
         result.success = bool(raw.get('success', False))
         if result.success:
             # Guard against a nominally successful solve that did not
             # produce the quantities GEOPHIRES needs.
-            missing = [name for name, value in (
-                ('mass flow rate', result.mass_flow_kgs),
-                ('wellhead pressure', result.whp_MPa),
-                ('wellhead temperature', result.T_wellhead_C),
-                ('feedzone temperature', result.T_feedzone_C))
-                if not _is_finite(value)]
+            missing = [
+                name
+                for name, value in (
+                    ('mass flow rate', result.mass_flow_kgs),
+                    ('wellhead pressure', result.whp_MPa),
+                    ('wellhead temperature', result.T_wellhead_C),
+                    ('feedzone temperature', result.T_feedzone_C),
+                )
+                if not _is_finite(value)
+            ]
             if missing:
                 result.success = False
-                result.message = ('the coupled model succeeded but did '
-                                  'not report ' + ', '.join(missing))
+                result.message = 'the coupled model succeeded but did not report ' + ', '.join(missing)
             elif result.mass_flow_kgs <= 0:
                 result.success = False
-                result.message = ('the coupled model reported a '
-                                  'non-positive mass flow rate')
+                result.message = 'the coupled model reported a non-positive mass flow rate'
         elif raw.get('message'):
             result.message = str(raw['message'])
         else:
-            result.message = ('the coupled model did not reach the '
-                              'surface at this reservoir state')
+            result.message = 'the coupled model did not reach the surface at this reservoir state'
 
         if result.choked:
-            if (self.request.operating.control == 'flow'
-                    and 'choked_flow' not in result.pump_flags):
+            if self.request.operating.control == 'flow' and 'choked_flow' not in result.pump_flags:
                 # A choked prescribed-flow march: the wellhead values
                 # above the choke point are approximate. Reported on
                 # the per-timestep flag channel (pump.PUMP_FLAGS) so
                 # that the caller can see and enforce it.
                 result.pump_flags.append('choked_flow')
             if not result.message:
-                result.message = ('choke limited: the wellbore reached '
-                                  'the local sound speed before the '
-                                  'target wellhead pressure')
+                result.message = (
+                    'choke limited: the wellbore reached the local sound speed before the target wellhead pressure'
+                )
         return result
 
     def _power_cycle(self, raw):
@@ -474,16 +462,17 @@ class CoupledWellboreClient:
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter('ignore', RuntimeWarning)
-                analysis = power_cycle.power_cycle_analysis(
-                    raw, self.request.power_cycle.to_params())
+                analysis = power_cycle.power_cycle_analysis(raw, self.request.power_cycle.to_params())
         except Exception:
             return failed
         if not analysis or not analysis.get('success', False):
             return failed
-        return (_as_float(analysis.get('power_MWe')),
-                analysis.get('cycle') or '',
-                _as_float(analysis.get('eta_utilization')),
-                _as_float(analysis.get('exergy_rate_MW')))
+        return (
+            _as_float(analysis.get('power_MWe')),
+            analysis.get('cycle') or '',
+            _as_float(analysis.get('eta_utilization')),
+            _as_float(analysis.get('exergy_rate_MW')),
+        )
 
     # ----------------------------------------------------------------
     # Steady state
@@ -498,9 +487,7 @@ class CoupledWellboreClient:
         TimestepResult
             Solution at t = 0.
         """
-        result, _ = self.solve_state(
-            self.request.reservoir.P_reservoir_MPa,
-            self.request.reservoir.T_reservoir_C)
+        result, _ = self.solve_state(self.request.reservoir.P_reservoir_MPa, self.request.reservoir.T_reservoir_C)
         return result
 
     # ----------------------------------------------------------------
@@ -540,10 +527,8 @@ class CoupledWellboreClient:
             raise ValueError('The time vector must not be empty')
 
         decline = self.request.decline
-        pressures = decline.pressures_MPa(
-            times, self.request.reservoir.P_reservoir_MPa)
-        temperatures = decline.temperatures_C(
-            times, self.request.reservoir.T_reservoir_C)
+        pressures = decline.pressures_MPa(times, self.request.reservoir.P_reservoir_MPa)
+        temperatures = decline.temperatures_C(times, self.request.reservoir.T_reservoir_C)
         # Prescribed flow rate series (mass_flow_profile), if any, and
         # prescribed feedzone states (inflow = 'prescribed'), if any.
         flows = decline.mass_flows_kgs(times)
@@ -554,8 +539,7 @@ class CoupledWellboreClient:
         solved = {}
         previous = None
         operating = self.request.operating
-        hold_flow = (operating.control == 'whp'
-                     and operating.hold == 'flow')
+        hold_flow = operating.control == 'whp' and operating.hold == 'flow'
         held_flow_kgs = None
 
         for index in indices:
@@ -564,13 +548,14 @@ class CoupledWellboreClient:
                 flow_kgs = float(flows[index])
             feedzone_state = None
             if feedzone_states is not None:
-                feedzone_state = (float(feedzone_states[0][index]),
-                                  float(feedzone_states[1][index]))
+                feedzone_state = (float(feedzone_states[0][index]), float(feedzone_states[1][index]))
             result, raw = self.solve_state(
-                pressures[index], temperatures[index],
+                pressures[index],
+                temperatures[index],
                 previous_solution=previous,
                 mass_flow_kgs=flow_kgs,
-                feedzone_state=feedzone_state)
+                feedzone_state=feedzone_state,
+            )
             result.time_yr = float(times[index])
             solved[index] = result
 
@@ -586,29 +571,33 @@ class CoupledWellboreClient:
                             f'{operating.target_whp_MPa:g} MPa is held '
                             f'constant over the history; the wellhead '
                             f'pressure responds to the reservoir '
-                            f'decline')
+                            f'decline'
+                        )
             else:
                 previous = None
-                message = (f'Coupled model failed at t = '
-                           f'{times[index]:.2f} yr '
-                           f'(P = {pressures[index]:.2f} MPa, '
-                           f'T = {temperatures[index]:.1f} C): '
-                           f'{result.message}')
+                message = (
+                    f'Coupled model failed at t = '
+                    f'{times[index]:.2f} yr '
+                    f'(P = {pressures[index]:.2f} MPa, '
+                    f'T = {temperatures[index]:.1f} C): '
+                    f'{result.message}'
+                )
                 if solver.strict:
                     raise RuntimeError(message)
                 notes.append(message)
 
             if solver.verbose:
-                print(f'  t = {result.time_yr:6.2f} yr  '
-                      f'P_res = {pressures[index]:5.2f} MPa  '
-                      f'T_res = {temperatures[index]:6.1f} C  ->  '
-                      f'm = {result.mass_flow_kgs:6.2f} kg/s  '
-                      f'WHP = {result.whp_MPa:5.2f} MPa  '
-                      f'T_wh = {result.T_wellhead_C:6.1f} C  '
-                      f'{"" if result.success else "(failed)"}')
+                print(
+                    f'  t = {result.time_yr:6.2f} yr  '
+                    f'P_res = {pressures[index]:5.2f} MPa  '
+                    f'T_res = {temperatures[index]:6.1f} C  ->  '
+                    f'm = {result.mass_flow_kgs:6.2f} kg/s  '
+                    f'WHP = {result.whp_MPa:5.2f} MPa  '
+                    f'T_wh = {result.T_wellhead_C:6.1f} C  '
+                    f'{"" if result.success else "(failed)"}'
+                )
 
-        timesteps = interpolate_timesteps(times, solved,
-                                          pressures, temperatures)
+        timesteps = interpolate_timesteps(times, solved, pressures, temperatures)
         # The dry-steam turbine work is a function of the wellhead
         # pressure alone, and is undefined (NaN) at a supercritical
         # wellhead. Interpolating it linearly spreads that NaN over
@@ -618,8 +607,7 @@ class CoupledWellboreClient:
         # it from each timestep's own pressure instead.
         power_params = self.request.power_cycle.to_params()
         for ts in timesteps:
-            ts.dry_steam_work_MJkg = power_cycle.dry_steam_specific_work(
-                ts.whp_MPa, power_params)
+            ts.dry_steam_work_MJkg = power_cycle.dry_steam_specific_work(ts.whp_MPa, power_params)
 
         n_solved = len(indices)
         if n_solved < times.size:
@@ -627,29 +615,29 @@ class CoupledWellboreClient:
                 f'Coupled model solved at {n_solved} of '
                 f'{times.size} timesteps; the remaining values were '
                 f'linearly interpolated (solver.max_solve_points = '
-                f'{solver.max_solve_points})')
+                f'{solver.max_solve_points})'
+            )
         if not any(ts.success for ts in timesteps):
-            notes.append('No timestep produced a usable solution; '
-                          'check the reservoir state, transmissivity '
-                          'and target wellhead pressure')
+            notes.append(
+                'No timestep produced a usable solution; '
+                'check the reservoir state, transmissivity '
+                'and target wellhead pressure'
+            )
 
-        profile = ProductionProfile(request=self.request,
-                                    depth_m=self.depth_m,
-                                    timesteps=timesteps,
-                                    notes=notes)
+        profile = ProductionProfile(request=self.request, depth_m=self.depth_m, timesteps=timesteps, notes=notes)
         if profile.any_choked:
             if operating.control == 'whp' and not hold_flow:
                 profile.notes.append(
-                    'At least one timestep is choke limited, so the '
-                    'reported wellhead pressure exceeds the target')
+                    'At least one timestep is choke limited, so the reported wellhead pressure exceeds the target'
+                )
             else:
                 profile.notes.append(
                     'At least one timestep reached the local sound speed '
                     'in the wellbore (choked flow), so its wellhead values '
-                    'above the choke point are approximate')
+                    'above the choke point are approximate'
+                )
         if profile.any_pumped:
-            pumped = [ts for ts in profile.timesteps
-                      if ts.success and ts.pumped]
+            pumped = [ts for ts in profile.timesteps if ts.success and ts.pumped]
             profile.notes.append(
                 f'Production pump used at {len(pumped)} of '
                 f'{profile.n_timesteps} timesteps (intake depth up to '
@@ -657,11 +645,11 @@ class CoupledWellboreClient:
                 f'pump power up to '
                 f'{max(ts.pump_power_MWe for ts in pumped):.3f} MW per '
                 f'well); the wellhead values are those of the pumped '
-                f'well')
+                f'well'
+            )
             flags = sorted({flag for ts in pumped for flag in ts.pump_flags})
             if flags:
-                profile.notes.append(
-                    'Pump flags raised: ' + ', '.join(flags))
+                profile.notes.append('Pump flags raised: ' + ', '.join(flags))
         return profile
 
     def _solve_indices(self, n_timesteps):
@@ -686,6 +674,7 @@ class CoupledWellboreClient:
 # ====================================================================
 # CONVENIENCE
 # ====================================================================
+
 
 def solve_profile(request, time_yr=None):
     """

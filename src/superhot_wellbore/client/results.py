@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Client Results and Their GEOPHIRES Mapping
 ===========================================
@@ -58,7 +57,6 @@ from ..wellbore_physics import P_CRIT_MPA
 from . import units
 from .pump import wellhead_state
 
-
 # ====================================================================
 # GEOPHIRES CONSTANTS
 # ====================================================================
@@ -85,8 +83,7 @@ def _clamp(value, limits, label, notes=None):
         return value
     clamped = min(max(value, low), high)
     if notes is not None and clamped != value:
-        note = (f'{label} clamped from {value:.4g} to {clamped:.4g} '
-                f'to respect the GEOPHIRES range [{low:g}, {high:g}]')
+        note = f'{label} clamped from {value:.4g} to {clamped:.4g} to respect the GEOPHIRES range [{low:g}, {high:g}]'
         if note not in notes:
             notes.append(note)
     return clamped
@@ -102,6 +99,7 @@ def _clean(value):
 # ====================================================================
 # SINGLE TIMESTEP
 # ====================================================================
+
 
 @dataclass
 class TimestepResult:
@@ -227,15 +225,26 @@ class TimestepResult:
     pump_flags: List[str] = field(default_factory=list)
 
     #: Numeric fields that can be interpolated between solved states
-    INTERPOLATED_FIELDS = ('mass_flow_kgs', 'whp_MPa', 'T_wellhead_C',
-                           'h_wellhead_MJkg', 'T_feedzone_C',
-                           'h_feedzone_MJkg', 'P_bh_MPa',
-                           'dP_reservoir_MPa', 'power_MWe',
-                           'eta_utilization', 'exergy_rate_MW',
-                           'pump_depth_m', 'P_pump_intake_MPa',
-                           'T_pump_intake_C', 'dP_pump_MPa',
-                           'pump_power_MWe', 'self_flow_whp_MPa',
-                           'wellhead_quality')
+    INTERPOLATED_FIELDS = (
+        'mass_flow_kgs',
+        'whp_MPa',
+        'T_wellhead_C',
+        'h_wellhead_MJkg',
+        'T_feedzone_C',
+        'h_feedzone_MJkg',
+        'P_bh_MPa',
+        'dP_reservoir_MPa',
+        'power_MWe',
+        'eta_utilization',
+        'exergy_rate_MW',
+        'pump_depth_m',
+        'P_pump_intake_MPa',
+        'T_pump_intake_C',
+        'dP_pump_MPa',
+        'pump_power_MWe',
+        'self_flow_whp_MPa',
+        'wellhead_quality',
+    )
     # dry_steam_work_MJkg is NOT interpolated: it is a function of the
     # wellhead pressure alone and is undefined at a supercritical
     # wellhead, so interpolating it would spread that NaN into
@@ -243,18 +252,17 @@ class TimestepResult:
     # whp_MPa after interpolation.
 
     #: Flag fields copied from the nearest successful solve
-    COPIED_FIELDS = ('cycle', 'choked', 'converged', 'pumped',
-                     'self_flowing', 'wellhead_phase')
+    COPIED_FIELDS = ('cycle', 'choked', 'converged', 'pumped', 'self_flowing', 'wellhead_phase')
 
     def to_dict(self):
         """Return a JSON-safe dict (non-finite floats become None)."""
-        return {k: _clean(v)
-                for k, v in dataclasses.asdict(self).items()}
+        return {k: _clean(v) for k, v in dataclasses.asdict(self).items()}
 
 
 # ====================================================================
 # PRODUCTION HISTORY
 # ====================================================================
+
 
 @dataclass
 class ProductionProfile:
@@ -445,8 +453,7 @@ class ProductionProfile:
         counts = {}
         for ts in self.timesteps:
             if ts.success and ts.wellhead_phase:
-                counts[ts.wellhead_phase] = counts.get(ts.wellhead_phase,
-                                                       0) + 1
+                counts[ts.wellhead_phase] = counts.get(ts.wellhead_phase, 0) + 1
         if not counts:
             return ''
         return max(counts, key=lambda phase: (counts[phase], phase))
@@ -461,16 +468,14 @@ class ProductionProfile:
 
     def _mean(self, attribute):
         """Mean of an attribute over successful timesteps."""
-        values = [getattr(ts, attribute) for ts in self.timesteps
-                  if ts.success and np.isfinite(getattr(ts, attribute))]
+        values = [getattr(ts, attribute) for ts in self.timesteps if ts.success and np.isfinite(getattr(ts, attribute))]
         if not values:
             return float('nan')
         return float(np.mean(values))
 
     def _max(self, attribute):
         """Maximum of an attribute over successful timesteps."""
-        values = [getattr(ts, attribute) for ts in self.timesteps
-                  if ts.success and np.isfinite(getattr(ts, attribute))]
+        values = [getattr(ts, attribute) for ts in self.timesteps if ts.success and np.isfinite(getattr(ts, attribute))]
         if not values:
             return float('nan')
         return float(np.max(values))
@@ -478,10 +483,11 @@ class ProductionProfile:
     @property
     def mean_wellbore_temperature_drop_C(self):
         """Mean feedzone-to-wellhead temperature drop [C]."""
-        drops = [ts.T_feedzone_C - ts.T_wellhead_C
-                 for ts in self.timesteps
-                 if ts.success and np.isfinite(ts.T_feedzone_C)
-                 and np.isfinite(ts.T_wellhead_C)]
+        drops = [
+            ts.T_feedzone_C - ts.T_wellhead_C
+            for ts in self.timesteps
+            if ts.success and np.isfinite(ts.T_feedzone_C) and np.isfinite(ts.T_wellhead_C)
+        ]
         if not drops:
             return float('nan')
         return float(np.mean(drops))
@@ -500,30 +506,22 @@ class ProductionProfile:
             'n_solved': self.n_solved,
             'n_failed': self.n_failed,
             'any_choked': self.any_choked,
-            'initial_mass_flow_kgs': _clean(
-                first.mass_flow_kgs if first else float('nan')),
-            'initial_whp_MPa': _clean(
-                first.whp_MPa if first else float('nan')),
-            'initial_production_temperature_C': _clean(
-                first.T_wellhead_C if first else float('nan')),
-            'initial_reservoir_output_temperature_C': _clean(
-                first.T_feedzone_C if first else float('nan')),
+            'initial_mass_flow_kgs': _clean(first.mass_flow_kgs if first else float('nan')),
+            'initial_whp_MPa': _clean(first.whp_MPa if first else float('nan')),
+            'initial_production_temperature_C': _clean(first.T_wellhead_C if first else float('nan')),
+            'initial_reservoir_output_temperature_C': _clean(first.T_feedzone_C if first else float('nan')),
             'mean_mass_flow_kgs': _clean(self._mean('mass_flow_kgs')),
-            'mean_production_temperature_C': _clean(
-                self._mean('T_wellhead_C')),
-            'mean_wellbore_temperature_drop_C': _clean(
-                self.mean_wellbore_temperature_drop_C),
+            'mean_production_temperature_C': _clean(self._mean('T_wellhead_C')),
+            'mean_wellbore_temperature_drop_C': _clean(self.mean_wellbore_temperature_drop_C),
             'initial_power_cycle': first.cycle if first else None,
             'mean_power_MWe': _clean(self._mean('power_MWe')),
             'any_pumped': self.any_pumped,
             'self_flowing_fraction': _clean(self.self_flowing_fraction),
             'max_pump_depth_m': _clean(self._max('pump_depth_m')),
             'mean_pump_power_MWe': _clean(self._mean('pump_power_MWe')),
-            'initial_self_flow_whp_MPa': _clean(
-                first.self_flow_whp_MPa if first else float('nan')),
+            'initial_self_flow_whp_MPa': _clean(first.self_flow_whp_MPa if first else float('nan')),
             'dominant_wellhead_phase': self.dominant_wellhead_phase,
-            'pump_flags': sorted({flag for ts in self.timesteps
-                                  if ts.success for flag in ts.pump_flags}),
+            'pump_flags': sorted({flag for ts in self.timesteps if ts.success for flag in ts.pump_flags}),
         }
 
     # ----------------------------------------------------------------
@@ -542,16 +540,11 @@ class ProductionProfile:
             'geophires_parameters': self.to_geophires_parameters(),
             'series': {
                 'time_yr': self.time_yr,
-                'production_temperature_C': [
-                    _clean(v) for v in self.production_temperature_C],
-                'reservoir_output_temperature_C': [
-                    _clean(v)
-                    for v in self.reservoir_output_temperature_C],
-                'mass_flow_kgs': [_clean(v)
-                                  for v in self.mass_flow_kgs],
+                'production_temperature_C': [_clean(v) for v in self.production_temperature_C],
+                'reservoir_output_temperature_C': [_clean(v) for v in self.reservoir_output_temperature_C],
+                'mass_flow_kgs': [_clean(v) for v in self.mass_flow_kgs],
                 'whp_MPa': [_clean(v) for v in self.whp_MPa],
-                'pump_power_MWe': [_clean(v)
-                                   for v in self.pump_power_MWe],
+                'pump_power_MWe': [_clean(v) for v in self.pump_power_MWe],
                 'pump_depth_m': [_clean(v) for v in self.pump_depth_m],
                 'wellhead_phase': list(self.wellhead_phase),
             },
@@ -579,11 +572,9 @@ class ProductionProfile:
         """
         if profile_temperature not in PROFILE_TEMPERATURES:
             raise ValueError(
-                f'Unknown profile_temperature '
-                f'{profile_temperature!r}. Valid values: '
-                f'{", ".join(PROFILE_TEMPERATURES)}')
-        attribute = ('T_wellhead_C' if profile_temperature == 'wellhead'
-                     else 'T_feedzone_C')
+                f'Unknown profile_temperature {profile_temperature!r}. Valid values: {", ".join(PROFILE_TEMPERATURES)}'
+            )
+        attribute = 'T_wellhead_C' if profile_temperature == 'wellhead' else 'T_feedzone_C'
         rows = []
         for ts in self.timesteps:
             value = getattr(ts, attribute)
@@ -591,8 +582,7 @@ class ProductionProfile:
                 rows.append((float(ts.time_yr), float(value)))
         return rows
 
-    def to_geophires_parameters(self, profile_temperature='wellhead',
-                               extra=None):
+    def to_geophires_parameters(self, profile_temperature='wellhead', extra=None):
         """
         Translate the profile into GEOPHIRES input parameters.
 
@@ -628,23 +618,18 @@ class ProductionProfile:
         if request is not None:
             T_surface_C = request.rock_temperature.T_surface_C
             params['Surface Temperature'] = T_surface_C
-            params['Plant Lifetime'] = int(round(
-                request.time.plant_lifetime_yr))
-            params['Time steps per year'] = int(
-                request.time.timesteps_per_year)
+            params['Plant Lifetime'] = int(round(request.time.plant_lifetime_yr))
+            params['Time steps per year'] = int(request.time.timesteps_per_year)
 
             T_max = max(request.reservoir.T_reservoir_C + 5.0, 400.0)
-            params['Maximum Temperature'] = _clamp(
-                T_max, GEOPHIRES_TMAX_LIMITS_C, 'Maximum Temperature',
-                notes)
+            params['Maximum Temperature'] = _clamp(T_max, GEOPHIRES_TMAX_LIMITS_C, 'Maximum Temperature', notes)
 
-            params['Reservoir Hydrostatic Pressure'] = units.mpa_to_kpa(
-                request.reservoir.P_reservoir_MPa)
+            params['Reservoir Hydrostatic Pressure'] = units.mpa_to_kpa(request.reservoir.P_reservoir_MPa)
 
             diameter_inch = units.m_to_inch(request.well.diameter_m)
             params['Production Well Diameter'] = _clamp(
-                diameter_inch, GEOPHIRES_WELLDIAM_LIMITS_INCH,
-                'Production Well Diameter', notes)
+                diameter_inch, GEOPHIRES_WELLDIAM_LIMITS_INCH, 'Production Well Diameter', notes
+            )
         else:
             T_surface_C = None
 
@@ -652,8 +637,8 @@ class ProductionProfile:
             params['Reservoir Depth'] = units.m_to_km(self.depth_m)
             if T_surface_C is not None and request is not None:
                 params['Gradient 1'] = units.gradient_C_per_km(
-                    request.reservoir.T_reservoir_C, T_surface_C,
-                    self.depth_m)
+                    request.reservoir.T_reservoir_C, T_surface_C, self.depth_m
+                )
 
         # The superhot-wellbore model describes a single self-flowing
         # production well. Injection is outside its scope, so the
@@ -664,10 +649,9 @@ class ProductionProfile:
 
         if first is not None:
             params['Production Flow Rate per Well'] = _clamp(
-                first.mass_flow_kgs, GEOPHIRES_FLOWRATE_LIMITS_KGS,
-                'Production Flow Rate per Well', notes)
-            params['Production Wellhead Pressure'] = units.mpa_to_kpa(
-                first.whp_MPa)
+                first.mass_flow_kgs, GEOPHIRES_FLOWRATE_LIMITS_KGS, 'Production Flow Rate per Well', notes
+            )
+            params['Production Wellhead Pressure'] = units.mpa_to_kpa(first.whp_MPa)
 
         # The wellbore simulator has already accounted for heat loss,
         # friction and flashing, so Ramey's model is always disabled.
@@ -680,8 +664,8 @@ class ProductionProfile:
             drop = self.mean_wellbore_temperature_drop_C
             if np.isfinite(drop):
                 params['Production Wellbore Temperature Drop'] = _clamp(
-                    drop, GEOPHIRES_TEMPDROP_LIMITS_C,
-                    'Production Wellbore Temperature Drop', notes)
+                    drop, GEOPHIRES_TEMPDROP_LIMITS_C, 'Production Wellbore Temperature Drop', notes
+                )
 
         if extra:
             params.update(extra)
@@ -692,6 +676,7 @@ class ProductionProfile:
 # ====================================================================
 # INTERPOLATION SUPPORT
 # ====================================================================
+
 
 def _quality_for_interpolation(qualities, phases):
     """
@@ -731,8 +716,7 @@ def _match_phase_to_pressure(result):
     those of its own interpolated pressure and enthalpy; any other
     copied label is kept, as documented in interpolate_timesteps.
     """
-    above_critical = (np.isfinite(result.whp_MPa)
-                      and result.whp_MPa >= P_CRIT_MPA)
+    above_critical = np.isfinite(result.whp_MPa) and result.whp_MPa >= P_CRIT_MPA
     if (result.wellhead_phase == 'supercritical') == above_critical:
         return
     phase, quality = wellhead_state(result.whp_MPa, result.h_wellhead_MJkg)
@@ -741,8 +725,7 @@ def _match_phase_to_pressure(result):
         result.wellhead_quality = quality
 
 
-def interpolate_timesteps(times_yr, solved_results,
-                          P_reservoir_MPa=None, T_reservoir_C=None):
+def interpolate_timesteps(times_yr, solved_results, P_reservoir_MPa=None, T_reservoir_C=None):
     """
     Fill a full time vector from a subset of solved states.
 
@@ -800,14 +783,10 @@ def interpolate_timesteps(times_yr, solved_results,
 
         good_times = times[good_indices]
         for attribute in TimestepResult.INTERPOLATED_FIELDS:
-            values = [getattr(solved_results[i], attribute)
-                      for i in good_indices]
+            values = [getattr(solved_results[i], attribute) for i in good_indices]
             if attribute == 'wellhead_quality':
-                values = _quality_for_interpolation(
-                    values, [solved_results[i].wellhead_phase
-                             for i in good_indices])
-            setattr(result, attribute,
-                    float(np.interp(t, good_times, values)))
+                values = _quality_for_interpolation(values, [solved_results[i].wellhead_phase for i in good_indices])
+            setattr(result, attribute, float(np.interp(t, good_times, values)))
 
         nearest = good_indices[int(np.argmin(np.abs(good_times - t)))]
         reference = solved_results[nearest]
@@ -834,15 +813,15 @@ def interpolate_timesteps(times_yr, solved_results,
             # values above were carried across that failure and the
             # caller must be able to tell.
             solved_times = times[solved_indices]
-            nearest_solve = solved_indices[
-                int(np.argmin(np.abs(solved_times - t)))]
+            nearest_solve = solved_indices[int(np.argmin(np.abs(solved_times - t)))]
             if not solved_results[nearest_solve].success:
                 result.interpolated_across_failure = True
                 result.message = (
                     f'interpolated from the successful coupled-model '
                     f'solves across a failed solve at t = '
                     f'{times[nearest_solve]:.2f} yr (nearest successful '
-                    f'solve at t = {times[nearest]:.2f} yr)')
+                    f'solve at t = {times[nearest]:.2f} yr)'
+                )
         profile.append(result)
 
     return profile

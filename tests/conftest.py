@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Shared Test Fixtures
 ====================
@@ -15,21 +14,20 @@ Author: superhot-wellbore GEOPHIRES client
 import pytest
 
 from superhot_wellbore.client.config import CoupledWellboreRequest
-from superhot_wellbore.client.results import (ProductionProfile,
-                                                        TimestepResult,
-                                                        interpolate_timesteps)
+from superhot_wellbore.client.results import ProductionProfile, TimestepResult, interpolate_timesteps
 
 
 @pytest.fixture
 def synthetic_profile():
     """Build a profile without running the physics."""
-    request = CoupledWellboreRequest.from_dict({
-        'name': 'synthetic',
-        'reservoir': {'P_reservoir_MPa': 30.0,
-                      'T_reservoir_C': 450.0},
-        'well': {'depth_m': 3500},
-        'time': {'plant_lifetime_yr': 2, 'timesteps_per_year': 2},
-    })
+    request = CoupledWellboreRequest.from_dict(
+        {
+            'name': 'synthetic',
+            'reservoir': {'P_reservoir_MPa': 30.0, 'T_reservoir_C': 450.0},
+            'well': {'depth_m': 3500},
+            'time': {'plant_lifetime_yr': 2, 'timesteps_per_year': 2},
+        }
+    )
     times = request.time.time_vector_yr()
 
     solved = {}
@@ -51,8 +49,10 @@ def synthetic_profile():
             cycle='flash',
             eta_utilization=0.4,
             exergy_rate_MW=80.0,
-            converged=True, success=True, solved=True)
+            converged=True,
+            success=True,
+            solved=True,
+        )
 
     timesteps = interpolate_timesteps(times, solved)
-    return ProductionProfile(request=request, depth_m=3500.0,
-                             timesteps=timesteps)
+    return ProductionProfile(request=request, depth_m=3500.0, timesteps=timesteps)

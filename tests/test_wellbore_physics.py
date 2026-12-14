@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Wellbore Physics
 ================
@@ -32,27 +31,30 @@ from iapws import IAPWS97
 from scipy.optimize import fsolve
 
 from superhot_wellbore import wellbore_physics
-from superhot_wellbore.wellbore_physics import (DEFAULT_WELL_PARAMS, GRAVITY,
-                                                P_CRIT_MPA,
-                                                TwoPhaseChokeWarning,
-                                                _hem_sound_speed,
-                                                _two_phase_properties,
-                                                enthalpy_gradient,
-                                                fluid_properties_Ph,
-                                                friction_factor,
-                                                wellbore_simulate)
-
+from superhot_wellbore.wellbore_physics import (
+    DEFAULT_WELL_PARAMS,
+    GRAVITY,
+    P_CRIT_MPA,
+    TwoPhaseChokeWarning,
+    _hem_sound_speed,
+    _two_phase_properties,
+    enthalpy_gradient,
+    fluid_properties_Ph,
+    friction_factor,
+    wellbore_simulate,
+)
 
 # ====================================================================
 # HELPERS
 # ====================================================================
 
+
 def _colebrook_iterative(Re, eps_D):
     """Solve the implicit Colebrook-White equation via fsolve."""
+
     def residual(f):
-        return (1.0 / np.sqrt(f)
-                + 2.0 * np.log10(eps_D / 3.7
-                                 + 2.51 / (Re * np.sqrt(f))))
+        return 1.0 / np.sqrt(f) + 2.0 * np.log10(eps_D / 3.7 + 2.51 / (Re * np.sqrt(f)))
+
     return fsolve(residual, 0.02)[0]
 
 
@@ -62,10 +64,12 @@ def _saturated_reference(P_MPa):
     pressure, straight from CoolProp.
     """
     P_Pa = P_MPa * 1e6
-    return (CP.PropsSI('D', 'P', P_Pa, 'Q', 0, 'Water'),
-            CP.PropsSI('D', 'P', P_Pa, 'Q', 1, 'Water'),
-            CP.PropsSI('V', 'P', P_Pa, 'Q', 0, 'Water'),
-            CP.PropsSI('V', 'P', P_Pa, 'Q', 1, 'Water'))
+    return (
+        CP.PropsSI('D', 'P', P_Pa, 'Q', 0, 'Water'),
+        CP.PropsSI('D', 'P', P_Pa, 'Q', 1, 'Water'),
+        CP.PropsSI('V', 'P', P_Pa, 'Q', 0, 'Water'),
+        CP.PropsSI('V', 'P', P_Pa, 'Q', 1, 'Water'),
+    )
 
 
 def _linear_rock_temperatures(depth_m, T_bottom_C, step_m=10):
@@ -76,25 +80,27 @@ def _linear_rock_temperatures(depth_m, T_bottom_C, step_m=10):
 
 def _well_area(well_params):
     """Flow area [m2] of a well from its internal diameter."""
-    return np.pi * (well_params['diameter_m'] / 2)**2
+    return np.pi * (well_params['diameter_m'] / 2) ** 2
 
 
-def _simulate(P_bottom_MPa, h_bottom_Jkg, mass_flow, well_params,
-              T_bottom_C):
+def _simulate(P_bottom_MPa, h_bottom_Jkg, mass_flow, well_params, T_bottom_C):
     """
     Run a full wellbore simulation and return the profiles, the
     choked flag and every warning it raised.
     """
-    rock = _linear_rock_temperatures(well_params['depth_m'], T_bottom_C,
-                                     well_params['delta_z_m'])
+    rock = _linear_rock_temperatures(well_params['depth_m'], T_bottom_C, well_params['delta_z_m'])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
-        profiles = wellbore_simulate(P_bottom_MPa, h_bottom_Jkg,
-                                     mass_flow, rock, well_params)
+        profiles = wellbore_simulate(P_bottom_MPa, h_bottom_Jkg, mass_flow, rock, well_params)
     T_prof, P_prof, h_prof, v_prof, s_prof, rock_prof, choked = profiles
     return {
-        'T': T_prof, 'P': P_prof, 'h': h_prof, 'v': v_prof,
-        'saturation': s_prof, 'rock': rock_prof, 'choked': choked,
+        'T': T_prof,
+        'P': P_prof,
+        'h': h_prof,
+        'v': v_prof,
+        'saturation': s_prof,
+        'rock': rock_prof,
+        'choked': choked,
         'warnings': caught,
         'well_params': well_params,
         'mass_flow': mass_flow,
@@ -108,19 +114,18 @@ def _values(profile):
 
 def _is_decreasing(values):
     """True when a profile never increases from step to step."""
-    return all(values[i] >= values[i+1] for i in range(len(values)-1))
+    return all(values[i] >= values[i + 1] for i in range(len(values) - 1))
 
 
 def _max_step_jump(values):
     """Largest step-to-step change in a profile."""
-    return max(abs(values[i] - values[i+1])
-               for i in range(len(values)-1))
+    return max(abs(values[i] - values[i + 1]) for i in range(len(values) - 1))
 
 
 def _critical_crossing_index(P_values):
     """Index of the step where P drops below the critical pressure."""
-    for i in range(len(P_values)-1):
-        if P_values[i] >= P_CRIT_MPA and P_values[i+1] < P_CRIT_MPA:
+    for i in range(len(P_values) - 1):
+        if P_values[i] >= P_CRIT_MPA and P_values[i + 1] < P_CRIT_MPA:
             return i
     return None
 
@@ -130,8 +135,7 @@ def _max_temperature_error_K(simulation, i_start=None, i_end=None):
     Largest |T_reported - T(P, h)| over a window of the profile,
     falling back to the IAPWS97 route where CoolProp refuses.
     """
-    T_prof, P_prof, h_prof = (simulation['T'], simulation['P'],
-                              simulation['h'])
+    T_prof, P_prof, h_prof = (simulation['T'], simulation['P'], simulation['h'])
     i_start = 0 if i_start is None else i_start
     i_end = len(T_prof) if i_end is None else i_end
     max_err = 0
@@ -145,7 +149,7 @@ def _max_temperature_error_K(simulation, i_start=None, i_end=None):
         except Exception:
             # IAPWS97 region -- check via that route
             try:
-                fl = IAPWS97(P=P_prof[i][1], h=h_prof[i][1]*1e3)
+                fl = IAPWS97(P=P_prof[i][1], h=h_prof[i][1] * 1e3)
                 if fl.T is not None:
                     max_err = max(max_err, abs(T_reported - fl.T))
             except Exception:
@@ -156,6 +160,7 @@ def _max_temperature_error_K(simulation, i_start=None, i_end=None):
 # ====================================================================
 # SIMULATION FIXTURES
 # ====================================================================
+
 
 @pytest.fixture(scope='module')
 def dome_simulation():
@@ -178,7 +183,7 @@ def dome_simulation():
     wp_dome['depth_m'] = 2000
     wp_dome['heat_loss_factor'] = 2.5
     h_dome = 2.780e6  # J/kg, just above h_g(8 MPa) = 2759 kJ/kg
-    P_dome = 8.0      # MPa
+    P_dome = 8.0  # MPa
     return _simulate(P_dome, h_dome, 10.0, wp_dome, 300)
 
 
@@ -238,18 +243,20 @@ def negative_pressure_simulation():
 # 1. SWAMEE-JAIN ACCURACY VS ITERATIVE COLEBROOK-WHITE
 # ====================================================================
 
-@pytest.mark.parametrize('Re_val', [1e4, 5e4, 1e5, 5e5, 1e6, 5e6, 1e7],
-                         ids=['Re=1e+04', 'Re=5e+04', 'Re=1e+05',
-                              'Re=5e+05', 'Re=1e+06', 'Re=5e+06',
-                              'Re=1e+07'])
+
+@pytest.mark.parametrize(
+    'Re_val',
+    [1e4, 5e4, 1e5, 5e5, 1e6, 5e6, 1e7],
+    ids=['Re=1e+04', 'Re=5e+04', 'Re=1e+05', 'Re=5e+05', 'Re=1e+06', 'Re=5e+06', 'Re=1e+07'],
+)
 def test_swamee_jain_matches_colebrook_white(Re_val):
     """
     The Swamee-Jain (1976) explicit approximation should agree with
     the iterative Colebrook-White solution to within 1% for
     Re > 5000 and 1e-6 < eps/D < 1e-2.
     """
-    D_ref = 0.217        # IDDP-1 casing ID [m]
-    eps_ref = 0.046e-3   # commercial steel roughness [m]
+    D_ref = 0.217  # IDDP-1 casing ID [m]
+    eps_ref = 0.046e-3  # commercial steel roughness [m]
     f_ref = _colebrook_iterative(Re_val, eps_ref / D_ref)
     f_sj = friction_factor(Re_val, D_ref, eps_ref)
     err_pct = abs(f_sj - f_ref) / f_ref * 100
@@ -260,6 +267,7 @@ def test_swamee_jain_matches_colebrook_white(Re_val):
 # 2. TWO-PHASE MIXTURE PROPERTIES
 # ====================================================================
 
+
 class TestTwoPhaseProperties:
     """
     Verify density and viscosity formulas against independent
@@ -267,26 +275,24 @@ class TestTwoPhaseProperties:
     phase properties. 5 MPa is well within the subcritical range.
     """
 
-    @pytest.mark.parametrize('x_val', [0.01, 0.1, 0.5, 0.9, 0.99],
-                             ids=['x=0.01', 'x=0.10', 'x=0.50',
-                                  'x=0.90', 'x=0.99'])
+    @pytest.mark.parametrize(
+        'x_val', [0.01, 0.1, 0.5, 0.9, 0.99], ids=['x=0.01', 'x=0.10', 'x=0.50', 'x=0.90', 'x=0.99']
+    )
     def test_mixture_density(self, x_val):
         """Density: 1/rho = x/rho_g + (1-x)/rho_f."""
         rho_f, rho_g, mu_f, mu_g = _saturated_reference(5.0)
-        rho_mix, mu_mix, alpha = _two_phase_properties(
-            x_val, rho_f, rho_g, mu_f, mu_g)
+        rho_mix, mu_mix, alpha = _two_phase_properties(x_val, rho_f, rho_g, mu_f, mu_g)
 
         rho_indep = 1.0 / (x_val / rho_g + (1 - x_val) / rho_f)
         assert rho_mix == pytest.approx(rho_indep, abs=1e-6)
 
-    @pytest.mark.parametrize('x_val', [0.01, 0.1, 0.5, 0.9, 0.99],
-                             ids=['x=0.01', 'x=0.10', 'x=0.50',
-                                  'x=0.90', 'x=0.99'])
+    @pytest.mark.parametrize(
+        'x_val', [0.01, 0.1, 0.5, 0.9, 0.99], ids=['x=0.01', 'x=0.10', 'x=0.50', 'x=0.90', 'x=0.99']
+    )
     def test_mixture_viscosity(self, x_val):
         """Viscosity: mu = rho * (x*nu_g + (1-x)*nu_f)."""
         rho_f, rho_g, mu_f, mu_g = _saturated_reference(5.0)
-        rho_mix, mu_mix, alpha = _two_phase_properties(
-            x_val, rho_f, rho_g, mu_f, mu_g)
+        rho_mix, mu_mix, alpha = _two_phase_properties(x_val, rho_f, rho_g, mu_f, mu_g)
 
         nu_f = mu_f / rho_f  # kinematic
         nu_g = mu_g / rho_g
@@ -299,6 +305,7 @@ class TestTwoPhaseProperties:
 # ====================================================================
 # 3. PHASE DETECTION AT SATURATION BOUNDARIES
 # ====================================================================
+
 
 class TestPhaseDetection:
     """
@@ -313,45 +320,46 @@ class TestPhaseDetection:
     def _saturation_enthalpies(P_val):
         """h_f and h_g [J/kg] at a pressure."""
         P_Pa = P_val * 1e6
-        return (CP.PropsSI('H', 'P', P_Pa, 'Q', 0, 'Water'),
-                CP.PropsSI('H', 'P', P_Pa, 'Q', 1, 'Water'))
+        return (CP.PropsSI('H', 'P', P_Pa, 'Q', 0, 'Water'), CP.PropsSI('H', 'P', P_Pa, 'Q', 1, 'Water'))
 
-    @pytest.mark.parametrize('P_val', [1.0, 5.0, 10.0, 15.0, 20.0, 21.5],
-                             ids=['P= 1.0 MPa', 'P= 5.0 MPa',
-                                  'P=10.0 MPa', 'P=15.0 MPa',
-                                  'P=20.0 MPa', 'P=21.5 MPa'])
+    @pytest.mark.parametrize(
+        'P_val',
+        [1.0, 5.0, 10.0, 15.0, 20.0, 21.5],
+        ids=['P= 1.0 MPa', 'P= 5.0 MPa', 'P=10.0 MPa', 'P=15.0 MPa', 'P=20.0 MPa', 'P=21.5 MPa'],
+    )
     def test_below_h_f_is_liquid(self, P_val):
         """h < h_f -> single_phase_liquid."""
         h_f, h_g = self._saturation_enthalpies(P_val)
         r_liq = fluid_properties_Ph(P_val, h_f - 1000)
-        assert r_liq['phase'] == 'single_phase_liquid', \
-            f"got {r_liq['phase']}"
+        assert r_liq['phase'] == 'single_phase_liquid', f'got {r_liq["phase"]}'
 
-    @pytest.mark.parametrize('P_val', [1.0, 5.0, 10.0, 15.0, 20.0, 21.5],
-                             ids=['P= 1.0 MPa', 'P= 5.0 MPa',
-                                  'P=10.0 MPa', 'P=15.0 MPa',
-                                  'P=20.0 MPa', 'P=21.5 MPa'])
+    @pytest.mark.parametrize(
+        'P_val',
+        [1.0, 5.0, 10.0, 15.0, 20.0, 21.5],
+        ids=['P= 1.0 MPa', 'P= 5.0 MPa', 'P=10.0 MPa', 'P=15.0 MPa', 'P=20.0 MPa', 'P=21.5 MPa'],
+    )
     def test_inside_the_dome_is_two_phase(self, P_val):
         """h_f < h < h_g -> two_phase."""
         h_f, h_g = self._saturation_enthalpies(P_val)
         r_2p = fluid_properties_Ph(P_val, (h_f + h_g) / 2)
-        assert r_2p['phase'] == 'two_phase', f"got {r_2p['phase']}"
+        assert r_2p['phase'] == 'two_phase', f'got {r_2p["phase"]}'
 
-    @pytest.mark.parametrize('P_val', [1.0, 5.0, 10.0, 15.0, 20.0, 21.5],
-                             ids=['P= 1.0 MPa', 'P= 5.0 MPa',
-                                  'P=10.0 MPa', 'P=15.0 MPa',
-                                  'P=20.0 MPa', 'P=21.5 MPa'])
+    @pytest.mark.parametrize(
+        'P_val',
+        [1.0, 5.0, 10.0, 15.0, 20.0, 21.5],
+        ids=['P= 1.0 MPa', 'P= 5.0 MPa', 'P=10.0 MPa', 'P=15.0 MPa', 'P=20.0 MPa', 'P=21.5 MPa'],
+    )
     def test_above_h_g_is_vapor(self, P_val):
         """h > h_g -> single_phase_vapor."""
         h_f, h_g = self._saturation_enthalpies(P_val)
         r_vap = fluid_properties_Ph(P_val, h_g + 1000)
-        assert r_vap['phase'] == 'single_phase_vapor', \
-            f"got {r_vap['phase']}"
+        assert r_vap['phase'] == 'single_phase_vapor', f'got {r_vap["phase"]}'
 
 
 # ====================================================================
 # 4. SIMULATION ENTERING TWO-PHASE ZONE
 # ====================================================================
+
 
 @pytest.mark.slow
 class TestSimulationEnteringTwoPhaseZone:
@@ -372,18 +380,15 @@ class TestSimulationEnteringTwoPhaseZone:
     def test_trajectory_enters_two_phase_zone(self, dome_simulation):
         """Verify the trajectory enters two-phase."""
         s_vals = _values(dome_simulation['saturation'])
-        has_two_phase = any(not np.isnan(x) and 0 < x < 1
-                            for x in s_vals)
+        has_two_phase = any(not np.isnan(x) and 0 < x < 1 for x in s_vals)
         assert has_two_phase
 
     def test_starts_as_single_phase_vapor(self, dome_simulation):
         """Verify it starts single-phase (saturation = NaN at bottom)."""
         s_vals = _values(dome_simulation['saturation'])
-        assert np.isnan(s_vals[0]), \
-            f'saturation at bottom = {s_vals[0]}'
+        assert np.isnan(s_vals[0]), f'saturation at bottom = {s_vals[0]}'
 
-    def test_temperature_matches_saturation_temperature(self,
-                                                        dome_simulation):
+    def test_temperature_matches_saturation_temperature(self, dome_simulation):
         """
         Check that T, P, h are consistent where fluid is two-phase:
         T should equal T_sat(P) in the two-phase region.
@@ -399,16 +404,15 @@ class TestSimulationEnteringTwoPhaseZone:
                 n_2p_steps += 1
                 P_i_Pa = P_prof[i][1] * 1e6
                 try:
-                    T_sat = CP.PropsSI('T', 'P', P_i_Pa, 'Q', 0,
-                                       'Water') - 273.15
+                    T_sat = CP.PropsSI('T', 'P', P_i_Pa, 'Q', 0, 'Water') - 273.15
                     T_err = abs(T_prof[i][1] - T_sat)
                     if T_err > max_Tsat_err:
                         max_Tsat_err = T_err
                 except Exception:
                     pass
-        assert max_Tsat_err < 2.0 or n_2p_steps == 0, \
-            (f'{n_2p_steps} two-phase steps, max T_sat error = '
-             f'{max_Tsat_err:.1f} C')
+        assert max_Tsat_err < 2.0 or n_2p_steps == 0, (
+            f'{n_2p_steps} two-phase steps, max T_sat error = {max_Tsat_err:.1f} C'
+        )
 
     def test_smooth_through_phase_transition(self, dome_simulation):
         """Profile smoothness through the phase transition."""
@@ -420,6 +424,7 @@ class TestSimulationEnteringTwoPhaseZone:
 # 5. NEAR-CRITICAL EOS ROBUSTNESS
 # ====================================================================
 
+
 def test_near_critical_grid_all_succeed():
     """
     Test P-h states in a grid spanning the IAPWS97 routing zone
@@ -428,8 +433,7 @@ def test_near_critical_grid_all_succeed():
     Helmholtz solver can oscillate. All calls must succeed without
     falling back to prev_props interpolation.
     """
-    P_crit_band = [21.6, 21.9, 22.0, 22.1, 22.5,
-                   23.0, 24.0, 25.0, 26.0, 27.0]
+    P_crit_band = [21.6, 21.9, 22.0, 22.1, 22.5, 23.0, 24.0, 25.0, 26.0, 27.0]
     h_range = [1.5e6, 1.8e6, 2.1e6, 2.5e6, 3.0e6, 3.5e6]
     n_success = 0
     n_total = 0
@@ -460,8 +464,7 @@ _GRADIENT_CONDITIONS = [
     (700, 500, 5.0, 200.0, -0.1),
     (650, 600, 100.0, 100.0, -0.5),
 ]
-_GRADIENT_IDS = ['rapid expansion, low rho', 'heat-loss dominated',
-                 'high flow rate']
+_GRADIENT_IDS = ['rapid expansion, low rho', 'heat-loss dominated', 'high flow rate']
 
 
 class TestEnthalpyGradient:
@@ -470,28 +473,24 @@ class TestEnthalpyGradient:
     All reference values are computed here, not hardcoded.
     """
 
-    @pytest.mark.parametrize('T, Tr, mdot, rho, drho',
-                             _GRADIENT_CONDITIONS, ids=_GRADIENT_IDS)
+    @pytest.mark.parametrize('T, Tr, mdot, rho, drho', _GRADIENT_CONDITIONS, ids=_GRADIENT_IDS)
     def test_matches_manual_calculation(self, T, Tr, mdot, rho, drho):
         """Gravity, kinetic energy and heat loss terms add up."""
         A_well = _well_area(DEFAULT_WELL_PARAMS)
         U_default = DEFAULT_WELL_PARAMS['heat_loss_factor']
-        dhdz = enthalpy_gradient(T, Tr, mdot, rho, drho, A_well,
-                                 U_default)
+        dhdz = enthalpy_gradient(T, Tr, mdot, rho, drho, A_well, U_default)
         grav = -GRAVITY
-        ke = (mdot / A_well)**2 * (1.0 / rho**3) * drho
+        ke = (mdot / A_well) ** 2 * (1.0 / rho**3) * drho
         hl = -(U_default / mdot) * (T - Tr)
         manual = grav + ke + hl
         assert dhdz == pytest.approx(manual, abs=1e-10)
 
-    @pytest.mark.parametrize('T, Tr, mdot, rho, drho',
-                             _GRADIENT_CONDITIONS, ids=_GRADIENT_IDS)
+    @pytest.mark.parametrize('T, Tr, mdot, rho, drho', _GRADIENT_CONDITIONS, ids=_GRADIENT_IDS)
     def test_gradient_is_negative(self, T, Tr, mdot, rho, drho):
         """Enthalpy always falls with height in these conditions."""
         A_well = _well_area(DEFAULT_WELL_PARAMS)
         U_default = DEFAULT_WELL_PARAMS['heat_loss_factor']
-        dhdz = enthalpy_gradient(T, Tr, mdot, rho, drho, A_well,
-                                 U_default)
+        dhdz = enthalpy_gradient(T, Tr, mdot, rho, drho, A_well, U_default)
         assert dhdz < 0, f'dh/dz = {dhdz:.3f}'
 
 
@@ -499,10 +498,14 @@ class TestEnthalpyGradient:
 # 7. EOS FAILURE HANDLING
 # ====================================================================
 
-_PREV_PROPS = {'phase': 'single_phase_vapor',
-               'temperature_K': 600.0, 'density_kgm3': 123.456,
-               'viscosity_Pas': 4.567e-5, 'sound_speed_ms': 400.0,
-               'pressure_MPa': 10.0}
+_PREV_PROPS = {
+    'phase': 'single_phase_vapor',
+    'temperature_K': 600.0,
+    'density_kgm3': 123.456,
+    'viscosity_Pas': 4.567e-5,
+    'sound_speed_ms': 400.0,
+    'pressure_MPa': 10.0,
+}
 
 
 def _failed_lookup_with_prev_props():
@@ -550,6 +553,7 @@ class TestEosFailureHandling:
 # 8. PROFILE CONSISTENCY: IDDP-1-LIKE SIMULATION
 # ====================================================================
 
+
 @pytest.mark.slow
 class TestIddpProfileConsistency:
     """
@@ -577,8 +581,7 @@ class TestIddpProfileConsistency:
         """h monotonically decreasing."""
         assert _is_decreasing(_values(iddp_simulation['h']))
 
-    def test_temperature_pressure_enthalpy_consistency(self,
-                                                       iddp_simulation):
+    def test_temperature_pressure_enthalpy_consistency(self, iddp_simulation):
         """
         At each step, the reported T should match T(P, h) from
         CoolProp. This verifies that the marching loop's T, P, and h
@@ -608,11 +611,9 @@ class TestIddpProfileConsistency:
                     max_v_err_pct = v_err
             except Exception:
                 pass
-        assert max_v_err_pct < 5.0, \
-            f'max error = {max_v_err_pct:.1f}%'
+        assert max_v_err_pct < 5.0, f'max error = {max_v_err_pct:.1f}%'
 
-    def test_pressure_drop_is_physically_reasonable(self,
-                                                    iddp_simulation):
+    def test_pressure_drop_is_physically_reasonable(self, iddp_simulation):
         """
         Total dP over 2100 m should be roughly rho_avg * g * depth.
         For superheated vapor at ~100 kg/m3, expect ~2 MPa
@@ -622,14 +623,13 @@ class TestIddpProfileConsistency:
         h_vals = _values(iddp_simulation['h'])
         dP_total = P_vals[0] - P_vals[-1]
         rho_avg = 0.5 * (
-            CP.PropsSI('D', 'P', P_vals[0]*1e6, 'H', h_vals[0]*1e6,
-                       'Water')
-            + CP.PropsSI('D', 'P', P_vals[-1]*1e6, 'H', h_vals[-1]*1e6,
-                         'Water'))
+            CP.PropsSI('D', 'P', P_vals[0] * 1e6, 'H', h_vals[0] * 1e6, 'Water')
+            + CP.PropsSI('D', 'P', P_vals[-1] * 1e6, 'H', h_vals[-1] * 1e6, 'Water')
+        )
         dP_hydrostatic = rho_avg * GRAVITY * 2100 / 1e6
-        assert 0.5 * dP_hydrostatic < dP_total < 2.0 * dP_hydrostatic, \
-            (f'pressure drop = {dP_total:.2f} MPa, hydrostatic est. = '
-             f'{dP_hydrostatic:.2f} MPa')
+        assert 0.5 * dP_hydrostatic < dP_total < 2.0 * dP_hydrostatic, (
+            f'pressure drop = {dP_total:.2f} MPa, hydrostatic est. = {dP_hydrostatic:.2f} MPa'
+        )
 
     def test_profile_smoothness(self, iddp_simulation):
         """
@@ -643,6 +643,7 @@ class TestIddpProfileConsistency:
 # ====================================================================
 # 9. PROFILE CONSISTENCY: DEEP WELL CROSSING P_CRIT
 # ====================================================================
+
 
 @pytest.mark.slow
 class TestDeepWellCrossingCriticalPressure:
@@ -665,11 +666,9 @@ class TestDeepWellCrossingCriticalPressure:
     def test_pressure_crosses_critical_pressure(self, deep_simulation):
         """The profile really does span the critical pressure."""
         Pd = _values(deep_simulation['P'])
-        assert Pd[0] > P_CRIT_MPA and Pd[-1] < P_CRIT_MPA, \
-            f'P_bh={Pd[0]:.1f}, P_wh={Pd[-1]:.1f} MPa'
+        assert Pd[0] > P_CRIT_MPA and Pd[-1] < P_CRIT_MPA, f'P_bh={Pd[0]:.1f}, P_wh={Pd[-1]:.1f} MPa'
 
-    def test_temperature_smooth_through_critical_pressure(
-            self, deep_simulation):
+    def test_temperature_smooth_through_critical_pressure(self, deep_simulation):
         """
         Find the step where P crosses P_crit, and check that T and rho
         don't have discontinuities there.
@@ -678,40 +677,34 @@ class TestDeepWellCrossingCriticalPressure:
         Td = _values(deep_simulation['T'])
         crit_idx = _critical_crossing_index(Pd)
         assert crit_idx is not None, 'found critical crossing index'
-        T_jump_at_crit = abs(Td[crit_idx] - Td[crit_idx+1])
-        assert T_jump_at_crit < 3.0, \
-            f'jump = {T_jump_at_crit:.2f} C'
+        T_jump_at_crit = abs(Td[crit_idx] - Td[crit_idx + 1])
+        assert T_jump_at_crit < 3.0, f'jump = {T_jump_at_crit:.2f} C'
 
     def test_overall_profile_smoothness(self, deep_simulation):
         """Max T jump < 5 C/step over the whole well."""
         max_T_jump_deep = _max_step_jump(_values(deep_simulation['T']))
-        assert max_T_jump_deep < 5.0, \
-            f'max T jump = {max_T_jump_deep:.2f} C/step'
+        assert max_T_jump_deep < 5.0, f'max T jump = {max_T_jump_deep:.2f} C/step'
 
     def test_no_eos_failures(self, deep_simulation):
         """The near-critical zone never falls back to prev_props."""
-        eos_warns = [x for x in deep_simulation['warnings']
-                     if 'EOS failed' in str(x.message)]
-        assert len(eos_warns) == 0, \
-            f'{[str(x.message)[:60] for x in eos_warns[:3]]}'
+        eos_warns = [x for x in deep_simulation['warnings'] if 'EOS failed' in str(x.message)]
+        assert len(eos_warns) == 0, f'{[str(x.message)[:60] for x in eos_warns[:3]]}'
 
-    def test_temperature_pressure_enthalpy_consistency_near_critical(
-            self, deep_simulation):
+    def test_temperature_pressure_enthalpy_consistency_near_critical(self, deep_simulation):
         """Check T(P,h) agreement in a 20-step window around P_crit."""
         Pd = _values(deep_simulation['P'])
         crit_idx = _critical_crossing_index(Pd)
         assert crit_idx is not None, 'found critical crossing index'
         i_start = max(0, crit_idx - 10)
         i_end = min(len(deep_simulation['T']), crit_idx + 10)
-        max_T_err_crit = _max_temperature_error_K(deep_simulation,
-                                                  i_start, i_end)
-        assert max_T_err_crit < 5.0, \
-            f'max error = {max_T_err_crit:.2f} K'
+        max_T_err_crit = _max_temperature_error_K(deep_simulation, i_start, i_end)
+        assert max_T_err_crit < 5.0, f'max error = {max_T_err_crit:.2f} K'
 
 
 # ====================================================================
 # 10. CHOKED FLOW DETECTION
 # ====================================================================
+
 
 @pytest.mark.slow
 class TestChokedFlowDetection:
@@ -727,10 +720,8 @@ class TestChokedFlowDetection:
 
     def test_choked_flow_warning_triggered(self, choked_simulation):
         """The user is told the well is choking."""
-        choked_warns = [x for x in choked_simulation['warnings']
-                        if 'choked' in str(x.message).lower()]
-        assert len(choked_warns) > 0, \
-            f'{len(choked_warns)} choked warnings'
+        choked_warns = [x for x in choked_simulation['warnings'] if 'choked' in str(x.message).lower()]
+        assert len(choked_warns) > 0, f'{len(choked_warns)} choked warnings'
 
     def test_choked_flag_is_true(self, choked_simulation):
         """Choked flag is True."""
@@ -748,6 +739,7 @@ class TestChokedFlowDetection:
 # 11. NEGATIVE PRESSURE GUARD
 # ====================================================================
 
+
 @pytest.mark.slow
 class TestNegativePressureGuard:
     """
@@ -759,23 +751,18 @@ class TestNegativePressureGuard:
     detect P <= 0 and terminate early with a warning.
     """
 
-    def test_negative_pressure_warning_triggered(
-            self, negative_pressure_simulation):
+    def test_negative_pressure_warning_triggered(self, negative_pressure_simulation):
         """The early termination is announced."""
-        negP_warns = [x for x in negative_pressure_simulation['warnings']
-                      if 'Terminating' in str(x.message)]
+        negP_warns = [x for x in negative_pressure_simulation['warnings'] if 'Terminating' in str(x.message)]
         assert len(negP_warns) > 0
 
-    def test_simulation_terminated_early(self,
-                                         negative_pressure_simulation):
+    def test_simulation_terminated_early(self, negative_pressure_simulation):
         """Fewer steps than the full 3000/10 + 1."""
         full_steps = 3000 // 10 + 1
         n_steps = len(negative_pressure_simulation['T'])
-        assert n_steps < full_steps, \
-            f'{n_steps} of {full_steps} steps'
+        assert n_steps < full_steps, f'{n_steps} of {full_steps} steps'
 
-    def test_all_stored_pressures_positive(self,
-                                           negative_pressure_simulation):
+    def test_all_stored_pressures_positive(self, negative_pressure_simulation):
         """All stored pressures should be positive."""
         Pn = _values(negative_pressure_simulation['P'])
         assert len(Pn) > 0, 'a profile was returned'
@@ -802,12 +789,9 @@ def constant_gradient_march(monkeypatch):
     dh/dz (depth - d).
     """
     monkeypatch.setattr(
-        wellbore_physics, 'pressure_gradient',
-        lambda *args, **kwargs: (_CONSTANT_DP_DZ_PA_M,
-                                 _CONSTANT_DP_DZ_PA_M, 0.0))
-    monkeypatch.setattr(
-        wellbore_physics, 'enthalpy_gradient',
-        lambda *args, **kwargs: _CONSTANT_DH_DZ_JKG_M)
+        wellbore_physics, 'pressure_gradient', lambda *args, **kwargs: (_CONSTANT_DP_DZ_PA_M, _CONSTANT_DP_DZ_PA_M, 0.0)
+    )
+    monkeypatch.setattr(wellbore_physics, 'enthalpy_gradient', lambda *args, **kwargs: _CONSTANT_DH_DZ_JKG_M)
     wp = dict(DEFAULT_WELL_PARAMS)
     wp['depth_m'] = 2000
     return _simulate(16.0, 3.0e6, 20.0, wp, 400)
@@ -822,8 +806,7 @@ class TestMarchIntegratesTheWellDepth:
     and reports a wellhead pressure one step too low.
     """
 
-    def test_depths_run_from_feedzone_to_wellhead(
-            self, constant_gradient_march):
+    def test_depths_run_from_feedzone_to_wellhead(self, constant_gradient_march):
         """One entry per grid depth, feedzone first, wellhead last."""
         depth = constant_gradient_march['well_params']['depth_m']
         delta_z = constant_gradient_march['well_params']['delta_z_m']
@@ -832,34 +815,24 @@ class TestMarchIntegratesTheWellDepth:
             depths = [d for d, _ in constant_gradient_march[name]]
             assert depths == expected, name
 
-    def test_wellhead_pressure_is_one_well_depth_of_gradient(
-            self, constant_gradient_march):
+    def test_wellhead_pressure_is_one_well_depth_of_gradient(self, constant_gradient_march):
         """P_wh = P_bh - |dP/dz| * depth, not * (depth + delta_z)."""
         depth = constant_gradient_march['well_params']['depth_m']
         whp = constant_gradient_march['P'][-1][1]
-        assert whp == pytest.approx(
-            16.0 - _CONSTANT_DP_DZ_PA_M * depth / 1e6, abs=1e-9)
+        assert whp == pytest.approx(16.0 - _CONSTANT_DP_DZ_PA_M * depth / 1e6, abs=1e-9)
 
-    def test_wellhead_enthalpy_is_one_well_depth_of_gradient(
-            self, constant_gradient_march):
+    def test_wellhead_enthalpy_is_one_well_depth_of_gradient(self, constant_gradient_march):
         """h_wh = h_fz + dh/dz * depth."""
         depth = constant_gradient_march['well_params']['depth_m']
         h_wh = constant_gradient_march['h'][-1][1]
-        assert h_wh == pytest.approx(
-            (3.0e6 + _CONSTANT_DH_DZ_JKG_M * depth) * 1e-6, abs=1e-12)
+        assert h_wh == pytest.approx((3.0e6 + _CONSTANT_DH_DZ_JKG_M * depth) * 1e-6, abs=1e-12)
 
-    def test_every_entry_holds_the_state_at_its_depth(
-            self, constant_gradient_march):
+    def test_every_entry_holds_the_state_at_its_depth(self, constant_gradient_march):
         """P and h at each depth label match the closed form."""
         depth = constant_gradient_march['well_params']['depth_m']
-        for (d, P), (_, h) in zip(constant_gradient_march['P'],
-                                  constant_gradient_march['h']):
-            assert P == pytest.approx(
-                16.0 - _CONSTANT_DP_DZ_PA_M * (depth - d) / 1e6,
-                abs=1e-9), f'P at {d} m'
-            assert h == pytest.approx(
-                (3.0e6 + _CONSTANT_DH_DZ_JKG_M * (depth - d)) * 1e-6,
-                abs=1e-12), f'h at {d} m'
+        for (d, P), (_, h) in zip(constant_gradient_march['P'], constant_gradient_march['h']):
+            assert P == pytest.approx(16.0 - _CONSTANT_DP_DZ_PA_M * (depth - d) / 1e6, abs=1e-9), f'P at {d} m'
+            assert h == pytest.approx((3.0e6 + _CONSTANT_DH_DZ_JKG_M * (depth - d)) * 1e-6, abs=1e-12), f'h at {d} m'
 
 
 def _assert_state_matches_eos(simulation):
@@ -873,21 +846,18 @@ def _assert_state_matches_eos(simulation):
     mdot = simulation['mass_flow']
     n_checked = 0
     for (d, T_C), (_, P), (_, h), (_, v), (_, x) in zip(
-            simulation['T'], simulation['P'], simulation['h'],
-            simulation['v'], simulation['saturation']):
+        simulation['T'], simulation['P'], simulation['h'], simulation['v'], simulation['saturation']
+    ):
         if abs(P - P_CRIT_MPA) < 0.5:
             continue
         eos = fluid_properties_Ph(P, h * 1e6)
         assert eos['success'], f'EOS at {d} m'
-        assert T_C == pytest.approx(eos['temperature_K'] - 273.15,
-                                    abs=1e-6), f'T at {d} m'
-        assert v == pytest.approx(mdot / (eos['density_kgm3'] * area),
-                                  rel=1e-9), f'v at {d} m'
+        assert T_C == pytest.approx(eos['temperature_K'] - 273.15, abs=1e-6), f'T at {d} m'
+        assert v == pytest.approx(mdot / (eos['density_kgm3'] * area), rel=1e-9), f'v at {d} m'
         if np.isnan(eos['saturation']):
             assert np.isnan(x), f'x at {d} m'
         else:
-            assert x == pytest.approx(eos['saturation'], abs=1e-9), \
-                f'x at {d} m'
+            assert x == pytest.approx(eos['saturation'], abs=1e-9), f'x at {d} m'
         n_checked += 1
     assert n_checked > 0, 'no entries checked'
 
@@ -902,15 +872,13 @@ class TestStoredStateIsSelfConsistent:
     step in these wells) passes; these checks are to round-off.
     """
 
-    def test_profile_starts_at_the_feedzone_state(self,
-                                                  iddp_simulation):
+    def test_profile_starts_at_the_feedzone_state(self, iddp_simulation):
         """The first entry is the bottomhole (P, h) the march began at."""
         depth = iddp_simulation['well_params']['depth_m']
         h_fz = CP.PropsSI('H', 'T', 530 + 273.15, 'P', 16.4e6, 'Water')
         assert iddp_simulation['P'][0] == (depth, 16.4)
         assert iddp_simulation['h'][0][0] == depth
-        assert iddp_simulation['h'][0][1] == pytest.approx(h_fz * 1e-6,
-                                                           abs=1e-12)
+        assert iddp_simulation['h'][0][1] == pytest.approx(h_fz * 1e-6, abs=1e-12)
 
     def test_single_phase_state_matches_eos(self, iddp_simulation):
         """Superheated vapour, CoolProp route."""
@@ -925,6 +893,7 @@ class TestStoredStateIsSelfConsistent:
 # 13. TWO-PHASE CHOKE DETECTION
 # ====================================================================
 
+
 def _saturation_line_hem_sound_speed(P_MPa, x):
     """
     c_HEM from saturation-line derivatives, independently of the
@@ -936,10 +905,14 @@ def _saturation_line_hem_sound_speed(P_MPa, x):
     dP = 1e-5 * P
 
     def saturation(p):
-        return np.array([1.0 / CP.PropsSI('D', 'P', p, 'Q', 0, 'Water'),
-                         1.0 / CP.PropsSI('D', 'P', p, 'Q', 1, 'Water'),
-                         CP.PropsSI('S', 'P', p, 'Q', 0, 'Water'),
-                         CP.PropsSI('S', 'P', p, 'Q', 1, 'Water')])
+        return np.array(
+            [
+                1.0 / CP.PropsSI('D', 'P', p, 'Q', 0, 'Water'),
+                1.0 / CP.PropsSI('D', 'P', p, 'Q', 1, 'Water'),
+                CP.PropsSI('S', 'P', p, 'Q', 0, 'Water'),
+                CP.PropsSI('S', 'P', p, 'Q', 1, 'Water'),
+            ]
+        )
 
     v_f, v_g, s_f, s_g = saturation(P)
     dv_f, dv_g, ds_f, ds_g = (saturation(P + dP) - saturation(P - dP)) / (2 * dP)
@@ -949,17 +922,16 @@ def _saturation_line_hem_sound_speed(P_MPa, x):
     return np.sqrt(-v * v / dv_dP)
 
 
-@pytest.mark.parametrize('P_MPa, x', [(0.2, 0.05), (1.0, 0.01), (1.0, 0.5),
-                                      (1.0, 0.9), (5.0, 0.1), (10.0, 0.3),
-                                      (20.0, 0.5)])
+@pytest.mark.parametrize(
+    'P_MPa, x', [(0.2, 0.05), (1.0, 0.01), (1.0, 0.5), (1.0, 0.9), (5.0, 0.1), (10.0, 0.3), (20.0, 0.5)]
+)
 def test_hem_sound_speed_matches_saturation_line_derivative(P_MPa, x):
     """The isentrope difference agrees with the saturation-line form."""
     P_Pa = P_MPa * 1e6
     h_f = CP.PropsSI('H', 'P', P_Pa, 'Q', 0, 'Water')
     h_g = CP.PropsSI('H', 'P', P_Pa, 'Q', 1, 'Water')
     c = _hem_sound_speed(P_MPa, h_f + x * (h_g - h_f))
-    assert c == pytest.approx(_saturation_line_hem_sound_speed(P_MPa, x),
-                              rel=1e-3)
+    assert c == pytest.approx(_saturation_line_hem_sound_speed(P_MPa, x), rel=1e-3)
 
 
 def test_hem_sound_speed_is_below_both_phase_sound_speeds():
@@ -990,8 +962,7 @@ def _flashing_march(mass_flow, diagnostics=None):
     rock = _linear_rock_temperatures(wp['depth_m'], 300, wp['delta_z_m'])
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter('always')
-        profiles = wellbore_simulate(10.0, h_fz, mass_flow, rock, wp,
-                                     diagnostics=diagnostics)
+        profiles = wellbore_simulate(10.0, h_fz, mass_flow, rock, wp, diagnostics=diagnostics)
     return profiles, caught
 
 
@@ -1016,30 +987,25 @@ class TestTwoPhaseChokeDetection:
     single-phase choke does, without changing the march.
     """
 
-    def test_flashing_well_self_flows_to_the_surface(
-            self, supersonic_flashing_march):
+    def test_flashing_well_self_flows_to_the_surface(self, supersonic_flashing_march):
         """The case is the one targeted: liquid feed, two-phase wellhead."""
         profiles, _, _ = supersonic_flashing_march
         P_prof, s_prof = profiles[1], profiles[4]
         assert np.isnan(s_prof[0][1]), 'single-phase liquid feed'
-        assert P_prof[-1][0] == 0 and P_prof[-1][1] > 0, \
-            'reaches the surface with a positive WHP'
+        assert P_prof[-1][0] == 0 and P_prof[-1][1] > 0, 'reaches the surface with a positive WHP'
         assert 0 < s_prof[-1][1] < 1, 'two-phase at the wellhead'
 
-    def test_reaching_the_hem_sound_speed_is_flagged(
-            self, supersonic_flashing_march):
+    def test_reaching_the_hem_sound_speed_is_flagged(self, supersonic_flashing_march):
         """Flag, depth and Mach number in the diagnostics dict."""
         _, _, diagnostics = supersonic_flashing_march
         assert diagnostics['two_phase_choked'] is True
         assert diagnostics['two_phase_mach_max'] >= 1.0
         assert diagnostics['two_phase_choke_depth_m'] is not None
 
-    def test_reaching_the_hem_sound_speed_is_warned_once(
-            self, supersonic_flashing_march):
+    def test_reaching_the_hem_sound_speed_is_warned_once(self, supersonic_flashing_march):
         """One TwoPhaseChokeWarning, a RuntimeWarning subclass."""
         _, caught, _ = supersonic_flashing_march
-        hem = [w for w in caught
-               if issubclass(w.category, TwoPhaseChokeWarning)]
+        hem = [w for w in caught if issubclass(w.category, TwoPhaseChokeWarning)]
         assert len(hem) == 1
         assert issubclass(TwoPhaseChokeWarning, RuntimeWarning)
 
@@ -1051,14 +1017,12 @@ class TestTwoPhaseChokeDetection:
         profiles, _, _ = supersonic_flashing_march
         assert profiles[-1] is True
 
-    def test_detection_does_not_change_the_march(
-            self, supersonic_flashing_march):
+    def test_detection_does_not_change_the_march(self, supersonic_flashing_march):
         """Same profiles with and without the diagnostics dict."""
         profiles, _, _ = supersonic_flashing_march
         plain, _ = _flashing_march(102.5)
         for with_diag, without in zip(profiles[:6], plain[:6]):
-            np.testing.assert_array_equal(np.array(with_diag),
-                                          np.array(without))
+            np.testing.assert_array_equal(np.array(with_diag), np.array(without))
 
     def test_subsonic_flashing_well_is_not_flagged(self):
         """At 90 kg/s the same well peaks near Mach 0.26."""
@@ -1067,8 +1031,7 @@ class TestTwoPhaseChokeDetection:
         assert diagnostics['two_phase_choked'] is False
         assert diagnostics['two_phase_choke_depth_m'] is None
         assert 0 < diagnostics['two_phase_mach_max'] < 0.5
-        assert not any(issubclass(w.category, TwoPhaseChokeWarning)
-                       for w in caught)
+        assert not any(issubclass(w.category, TwoPhaseChokeWarning) for w in caught)
         assert profiles[-1] is False, 'not choked'
 
     def test_single_phase_well_has_no_two_phase_mach(self):
@@ -1076,8 +1039,7 @@ class TestTwoPhaseChokeDetection:
         diagnostics = {}
         wp = dict(DEFAULT_WELL_PARAMS)
         h = CP.PropsSI('H', 'T', 530 + 273.15, 'P', 16.4e6, 'Water')
-        rock = _linear_rock_temperatures(wp['depth_m'], 530,
-                                         wp['delta_z_m'])
+        rock = _linear_rock_temperatures(wp['depth_m'], 530, wp['delta_z_m'])
         wellbore_simulate(16.4, h, 20.0, rock, wp, diagnostics=diagnostics)
         assert diagnostics['two_phase_choked'] is False
         assert np.isnan(diagnostics['two_phase_mach_max'])

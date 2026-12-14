@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Command-Line Client
 ====================
@@ -38,6 +37,7 @@ DEFAULT_OUTPUT_DIRECTORY = 'superhot_geophires'
 # REQUEST ASSEMBLY
 # ====================================================================
 
+
 def _load_request(path):
     """Load a request from a JSON file, or from stdin when path is -."""
     if path is None:
@@ -65,28 +65,22 @@ def _apply_overrides(request, assignments):
     """
     for assignment in assignments or ():
         if '=' not in assignment:
-            raise ValueError(
-                f'Malformed override {assignment!r}, expected '
-                f'section.key=value')
+            raise ValueError(f'Malformed override {assignment!r}, expected section.key=value')
         target, text = assignment.split('=', 1)
         value = _parse_value(text)
 
         if '.' not in target:
             if target != 'name':
-                raise ValueError(
-                    f'Malformed override target {target!r}, expected '
-                    f'section.key or name')
+                raise ValueError(f'Malformed override target {target!r}, expected section.key or name')
             request.name = str(value)
             continue
 
         section_name, key = target.split('.', 1)
         if not hasattr(request, section_name):
-            raise ValueError(f'Unknown request section '
-                             f'{section_name!r}')
+            raise ValueError(f'Unknown request section {section_name!r}')
         section = getattr(request, section_name)
         if not hasattr(section, key):
-            raise ValueError(f'Unknown key {key!r} in section '
-                             f'{section_name!r}')
+            raise ValueError(f'Unknown key {key!r} in section {section_name!r}')
         setattr(section, key, value)
     return request
 
@@ -106,32 +100,35 @@ def _build_request(arguments):
 # COMMANDS
 # ====================================================================
 
+
 def command_template(arguments):
     """Print or write an example request."""
-    example = CoupledWellboreRequest.from_dict({
-        'name': 'superhot_example',
-        'reservoir': {
-            'P_reservoir_MPa': 30.0,
-            'T_reservoir_C': 450.0,
-            'transmissivity_md_m': 1000.0,
-            'drainage_radius_m': 500.0,
-        },
-        'well': {
-            'depth_m': None,
-            'diameter_m': 0.217,
-            'delta_z_m': 10.0,
-        },
-        'rock_temperature': {'mode': 'linear', 'T_surface_C': 10.0},
-        'operating': {'control': 'whp', 'target_whp_MPa': 10.0},
-        'decline': {
-            'temperature_mode': 'linear_percent',
-            'temperature_rate_per_year': 0.5,
-            'pressure_mode': 'linear_percent',
-            'pressure_rate_per_year': 0.5,
-        },
-        'time': {'plant_lifetime_yr': 30, 'timesteps_per_year': 4},
-        'solver': {'max_solve_points': 8},
-    })
+    example = CoupledWellboreRequest.from_dict(
+        {
+            'name': 'superhot_example',
+            'reservoir': {
+                'P_reservoir_MPa': 30.0,
+                'T_reservoir_C': 450.0,
+                'transmissivity_md_m': 1000.0,
+                'drainage_radius_m': 500.0,
+            },
+            'well': {
+                'depth_m': None,
+                'diameter_m': 0.217,
+                'delta_z_m': 10.0,
+            },
+            'rock_temperature': {'mode': 'linear', 'T_surface_C': 10.0},
+            'operating': {'control': 'whp', 'target_whp_MPa': 10.0},
+            'decline': {
+                'temperature_mode': 'linear_percent',
+                'temperature_rate_per_year': 0.5,
+                'pressure_mode': 'linear_percent',
+                'pressure_rate_per_year': 0.5,
+            },
+            'time': {'plant_lifetime_yr': 30, 'timesteps_per_year': 4},
+            'solver': {'max_solve_points': 8},
+        }
+    )
 
     text = json.dumps(example.to_dict(), indent=2)
     if arguments.output:
@@ -147,10 +144,13 @@ def command_run(arguments):
     request = _build_request(arguments)
     client = CoupledWellboreClient(request)
 
-    print(f'Solving "{request.name}": '
-          f'P_res = {request.reservoir.P_reservoir_MPa:g} MPa, '
-          f'T_res = {request.reservoir.T_reservoir_C:g} C, '
-          f'depth = {client.depth_m:g} m', file=sys.stderr)
+    print(
+        f'Solving "{request.name}": '
+        f'P_res = {request.reservoir.P_reservoir_MPa:g} MPa, '
+        f'T_res = {request.reservoir.T_reservoir_C:g} C, '
+        f'depth = {client.depth_m:g} m',
+        file=sys.stderr,
+    )
 
     profile = client.solve_profile()
 
@@ -165,18 +165,16 @@ def command_run(arguments):
         return 1
 
     paths = export.export_all(
-        profile, arguments.output_dir, name=request.name,
-        profile_temperature=arguments.profile_temperature)
+        profile, arguments.output_dir, name=request.name, profile_temperature=arguments.profile_temperature
+    )
 
     _print_summary(profile)
     print('')
     for label, path in paths.items():
         print(f'{label}: {path}')
     print('')
-    print('Run GEOPHIRES with the generated deck fragment, for '
-          'example:')
-    print(f'  cd {arguments.output_dir} && python -m geophires_x '
-          f'{os.path.basename(paths["geophires_input"])}')
+    print('Run GEOPHIRES with the generated deck fragment, for example:')
+    print(f'  cd {arguments.output_dir} && python -m geophires_x {os.path.basename(paths["geophires_input"])}')
     return 0
 
 
@@ -211,54 +209,54 @@ def _print_summary(profile):
 # ARGUMENT PARSING
 # ====================================================================
 
+
 def build_parser():
     """Build the argument parser of the command-line client."""
     parser = argparse.ArgumentParser(
         prog='superhot-geophires',
         description='Solve a superhot single-well scenario with the '
-                    'superhot-wellbore model and export it for '
-                    'GEOPHIRES.')
+        'superhot-wellbore model and export it for '
+        'GEOPHIRES.',
+    )
     subparsers = parser.add_subparsers(dest='command')
 
     def add_request_arguments(subparser):
         subparser.add_argument(
-            '--request', metavar='FILE',
-            help='JSON request file, or - to read stdin. Defaults to '
-                 'the built-in defaults.')
+            '--request',
+            metavar='FILE',
+            help='JSON request file, or - to read stdin. Defaults to the built-in defaults.',
+        )
         subparser.add_argument(
-            '--set', action='append', metavar='SECTION.KEY=VALUE',
-            help='Override a request value, e.g. '
-                 '--set reservoir.T_reservoir_C=500. Repeatable.')
+            '--set',
+            action='append',
+            metavar='SECTION.KEY=VALUE',
+            help='Override a request value, e.g. --set reservoir.T_reservoir_C=500. Repeatable.',
+        )
         subparser.add_argument('--name', help='Scenario name.')
-        subparser.add_argument(
-            '--verbose', action='store_true',
-            help='Print solver progress.')
+        subparser.add_argument('--verbose', action='store_true', help='Print solver progress.')
 
-    template = subparsers.add_parser(
-        'template', help='Print an example request in JSON.')
-    template.add_argument('--output', metavar='FILE',
-                          help='Write the example to a file.')
+    template = subparsers.add_parser('template', help='Print an example request in JSON.')
+    template.add_argument('--output', metavar='FILE', help='Write the example to a file.')
     template.set_defaults(handler=command_template)
 
-    run = subparsers.add_parser(
-        'run', help='Solve a production history and write the '
-                    'GEOPHIRES files.')
+    run = subparsers.add_parser('run', help='Solve a production history and write the GEOPHIRES files.')
     add_request_arguments(run)
-    run.add_argument('--output-dir', metavar='DIR',
-                     default=DEFAULT_OUTPUT_DIRECTORY,
-                     help=f'Output directory (default '
-                          f'{DEFAULT_OUTPUT_DIRECTORY}).')
-    run.add_argument('--profile-temperature',
-                     choices=PROFILE_TEMPERATURES, default='wellhead',
-                     help='Temperature written into the GEOPHIRES '
-                          'profile (default wellhead).')
-    run.add_argument('--stdout', action='store_true',
-                     help='Print the JSON result instead of writing '
-                          'files.')
+    run.add_argument(
+        '--output-dir',
+        metavar='DIR',
+        default=DEFAULT_OUTPUT_DIRECTORY,
+        help=f'Output directory (default {DEFAULT_OUTPUT_DIRECTORY}).',
+    )
+    run.add_argument(
+        '--profile-temperature',
+        choices=PROFILE_TEMPERATURES,
+        default='wellhead',
+        help='Temperature written into the GEOPHIRES profile (default wellhead).',
+    )
+    run.add_argument('--stdout', action='store_true', help='Print the JSON result instead of writing files.')
     run.set_defaults(handler=command_run)
 
-    steady = subparsers.add_parser(
-        'steady', help='Solve the initial steady state only.')
+    steady = subparsers.add_parser('steady', help='Solve the initial steady state only.')
     add_request_arguments(steady)
     steady.set_defaults(handler=command_steady)
 
