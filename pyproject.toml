@@ -64,3 +64,41 @@ addopts = "-ra --strict-markers"
 markers = [
     "slow: tests that run the coupled reservoir-wellbore model",
 ]
+
+# Samuel Scott's modules (the three core modules and the figure scripts) keep their upstream form, so that changes to
+# them stay reviewable against two-phaseflow/superhot-wellbore: the formatter, the import and style rules, and ty
+# leave them alone. Ruff still reports undefined names, syntax errors and bugbear findings in them.
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.format]
+quote-style = "single"
+exclude = [
+    "src/superhot_wellbore/power_cycle.py",
+    "src/superhot_wellbore/reservoir.py",
+    "src/superhot_wellbore/wellbore_physics.py",
+    "examples/*",
+]
+
+[tool.ruff.lint]
+select = [
+    "B",  # flake8-bugbear
+    "E4", "E7", "E9",  # pycodestyle errors that the formatter leaves alone
+    "F",  # Pyflakes
+    "I",  # isort
+    "UP",  # pyupgrade, for the oldest supported Python (requires-python)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"src/superhot_wellbore/power_cycle.py" = ["I", "UP", "F401", "F541", "F841"]
+"src/superhot_wellbore/reservoir.py" = ["I", "UP", "F401", "F541", "F841"]
+"src/superhot_wellbore/wellbore_physics.py" = ["I", "UP", "F401", "F541", "F841"]
+"examples/*" = ["I", "UP", "B007", "E402", "F401", "F541", "F841"]
+
+[tool.ty.src]
+exclude = [
+    "src/superhot_wellbore/power_cycle.py",
+    "src/superhot_wellbore/reservoir.py",
+    "src/superhot_wellbore/wellbore_physics.py",
+    "examples",
+]

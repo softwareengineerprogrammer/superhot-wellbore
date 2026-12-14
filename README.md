@@ -43,6 +43,19 @@ The extras are:
 | `test` | pytest, needed to run the test suite |
 | `dev` | Both of the above |
 
+Then install the pre-commit hooks, which run on every commit:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
+The hooks run ruff (lint and format), ty (type checking) and whitespace checks.
+Samuel Scott's core modules (`reservoir.py`, `wellbore_physics.py`,
+`power_cycle.py`) and the figure scripts keep their upstream formatting, so that
+changes to them stay easy to review against the original repository: the
+formatter, the style rules and ty skip them (see `[tool.ruff]` in `pyproject.toml`).
+
 ## Project layout
 
 ```
@@ -234,8 +247,8 @@ pytest -m "not slow"   # fast checks only
 pytest -m slow         # coupled-model solves
 ```
 
-GitHub Actions runs the full suite on Python 3.8 to 3.13 for every push and pull
-request.
+GitHub Actions runs the full suite on Python 3.8 to 3.13, and the pre-commit
+hooks on every file, for every push and pull request.
 
 ## Releases
 

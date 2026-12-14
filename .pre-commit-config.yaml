@@ -1,0 +1,28 @@
+# Install the hooks with: pip install pre-commit && pre-commit install
+# Samuel Scott's modules keep their upstream form (see [tool.ruff] in pyproject.toml), so the whitespace fixers skip
+# them too.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: &upstream ^(src/superhot_wellbore/(power_cycle|reservoir|wellbore_physics)\.py|examples/)
+      - id: end-of-file-fixer
+        exclude: *upstream
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: debug-statements
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+  - repo: https://github.com/astral-sh/ty-pre-commit
+    rev: v1.4.0
+    hooks:
+      - id: ty
+        # Checks in a temporary environment, without writing uv.lock or .venv into the repository. All extras, so that
+        # pytest and matplotlib resolve.
+        args: [--isolated, --all-extras]

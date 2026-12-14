@@ -14,6 +14,8 @@ GEOPHIRES also applies internally would be counted twice.
 Author: superhot-wellbore GEOPHIRES client
 """
 
+from typing import Any, Dict
+
 import numpy as np
 import pytest
 
@@ -143,7 +145,7 @@ def _good_step(t, **overrides):
     """A successful self-flowing solved timestep."""
     from superhot_wellbore.client.results import TimestepResult
 
-    values = dict(mass_flow_kgs=70.0, whp_MPa=10.0, T_wellhead_C=300.0,
+    values: Dict[str, Any] = dict(mass_flow_kgs=70.0, whp_MPa=10.0, T_wellhead_C=300.0,
                   h_wellhead_MJkg=2.7, T_feedzone_C=390.0,
                   h_feedzone_MJkg=2.8, P_bh_MPa=18.0, dP_reservoir_MPa=12.0,
                   power_MWe=30.0, pumped=False, self_flowing=True,
@@ -313,7 +315,7 @@ def _pump_step(t, **overrides):
     """A successful solved timestep with pump-stage fields."""
     from superhot_wellbore.client.results import TimestepResult
 
-    values = dict(mass_flow_kgs=60.0, whp_MPa=1.6, T_wellhead_C=191.0,
+    values: Dict[str, Any] = dict(mass_flow_kgs=60.0, whp_MPa=1.6, T_wellhead_C=191.0,
                   h_wellhead_MJkg=0.81, T_feedzone_C=199.0,
                   h_feedzone_MJkg=0.85, P_bh_MPa=41.0,
                   dP_reservoir_MPa=8.0, power_MWe=3.0,
