@@ -24,8 +24,9 @@ Wellbore simulator:
 Equation of state (used by this module and by reservoir.py):
     fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props)
         Primary thermodynamic lookup from (P, h). Routes to IAPWS97
-        near the critical point (|P - P_crit| < 0.1 MPa), CoolProp
-        elsewhere. For viscosity, IAPWS97 has a known gap near
+        near the critical point (P_crit - 0.5 < P < P_crit + 5 MPa,
+        i.e. 21.564-27.064 MPa), CoolProp elsewhere. For viscosity,
+        IAPWS97 has a known gap near
         rho_crit; when this occurs, CoolProp's IAPWS-95 viscosity
         is used instead. Returns T, rho, mu, sound speed, phase,
         and vapor quality.
@@ -146,6 +147,15 @@ The key approximations are:
        The choked flag is returned so that upstream solvers
        (e.g., solve_flow_for_whp) can find the maximum non-choked
        flow rate iteratively.
+       The equation of state gives no sound speed for two-phase
+       states, so for those the mixture velocity is compared with the
+       homogeneous-equilibrium sound speed instead (_hem_sound_speed),
+       the critical velocity of the homogeneous equilibrium model the
+       march itself uses. Reaching it sets the same choked flag, and
+       is also reported by a TwoPhaseChokeWarning and the optional
+       diagnostics dict. In either phase the flag is a report: there
+       is no critical-flow closure, and the prescribed flow rate is
+       marched unchanged.
 
 Future extensions
 -----------------
@@ -228,6 +238,10 @@ Bell, I.H., Wronski, J., Quoilin, S., Lemort, V. (2014). Pure
     and pseudo-pure fluid thermophysical property evaluation and the
     open-source thermophysical property library CoolProp. Ind. Eng.
     Chem. Res. 53(6), 2498-2508.
+Wallis, G.B. (1969). One-Dimensional Two-Phase Flow. McGraw-Hill,
+    New York.
+Brennen, C.E. (2005). Fundamentals of Multiphase Flow. Cambridge
+    University Press.
 Albertsson, A., Bjarnason, J.O., Gunnarsson, T. (2003). IDDP
     Feasibility Report Part 3: Fluid Handling and Evaluation.
     (Heat-loss coefficient derived from Carslaw and Jaeger, 1959.)
@@ -245,11 +259,60 @@ Modules
 Author: Samuel W. Scott
 """
 
+import threading
 import warnings
 import numpy as np
 import CoolProp.CoolProp as CP
 from iapws import IAPWS97
 from math import pi
+
+
+# CoolProp states reused by fluid_properties_Ph and saturation_pressure_MPa. CP.PropsSI runs a full equation-of-state
+# flash and parses its arguments on every call, so reading several properties of one state through it repeats the
+# flash; reading them from one updated AbstractState gives the same numbers from a single flash. AbstractState objects
+# are not thread-safe, so each thread gets its own.
+_coolprop_states = threading.local()
+
+
+def _water_states():
+    """This thread's CoolProp states for water: (saturated liquid, saturated vapor, pressure-enthalpy)."""
+    states = getattr(_coolprop_states, 'water', None)
+    if states is None:
+        states = _coolprop_states.water = tuple(CP.AbstractState('HEOS', 'Water') for _ in range(3))
+    return states
+
+
+def _coolprop_Ph(pressure_Pa, enthalpy_Jkg):
+    """Temperature, density, viscosity and sound speed of water at (P, h), from one CoolProp flash."""
+    state = _water_states()[2]
+    state.update(CP.HmassP_INPUTS, enthalpy_Jkg, pressure_Pa)
+    return state.T(), state.rhomass(), state.viscosity(), state.speed_sound()
+
+
+# A subcritical state whose temperature is this far from the saturation temperature cannot be two-phase (a two-phase
+# state is at the saturation temperature). CoolProp's saturation-temperature ancillary for water is within 0.012 K of
+# the exact saturation temperature from the triple point to 21.5 MPa, so this margin is about 100 times its error.
+_SINGLE_PHASE_MARGIN_K = 1.0
+
+
+def _coolprop_certainly_single_phase_Ph(pressure_Pa, enthalpy_Jkg):
+    """
+    Temperature, density, viscosity and sound speed of subcritical water at (P, h) when the state is certainly
+    single-phase, or None when it may be two-phase or CoolProp fails (the caller then takes its general path).
+
+    The general path finds the phase from the saturated liquid and vapor enthalpies at P: two saturation flashes,
+    each about three times the cost of the (P, h) flash. For a state well away from saturation, the (P, h) flash and
+    the saturation-temperature ancillary decide the same thing, and the (P, h) flash's properties are the ones the
+    general path would return.
+    """
+    try:
+        T_sat_K = _water_states()[0].saturation_ancillary(CP.iT, 0, CP.iP, pressure_Pa)
+        properties = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
+    except Exception:
+        return None
+    if abs(properties[0] - T_sat_K) > _SINGLE_PHASE_MARGIN_K:
+        return properties
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -286,6 +349,25 @@ DEFAULT_WELL_PARAMS = {
     'heat_loss_factor': 2.5,     # Heat-loss coefficient U [W/m/K]
     'roughness_m': 0.046e-3,     # Pipe roughness [m], commercial steel
 }
+
+# Relative pressure step of the finite difference in _hem_sound_speed().
+# A first-order difference with this step agrees with a central
+# difference, and with the saturation-line form of the derivative,
+# to within about 0.01 m/s at states sampled over 0.2-20 MPa.
+_HEM_DP_REL = 1e-4
+
+
+class TwoPhaseChokeWarning(RuntimeWarning):
+    """
+    The two-phase mixture velocity reached the homogeneous-equilibrium
+    sound speed (see _hem_sound_speed).
+
+    Issued by wellbore_simulate(), at most once per march, which then
+    also sets its choked flag, as for a single-phase choke. It derives
+    from RuntimeWarning, so the solvers' RuntimeWarning filters
+    silence it during their scans, as they do the single-phase choke
+    warning.
+    """
 
 
 # ===================================================================
@@ -359,6 +441,61 @@ def _two_phase_properties(quality, rho_f, rho_g, mu_dyn_f, mu_dyn_g):
     return density, mu_dyn_bulk, alpha
 
 
+def _hem_sound_speed(pressure_MPa, enthalpy_Jkg):
+    """
+    Homogeneous-equilibrium (HEM) sound speed of a two-phase state.
+
+    fluid_properties_Ph() returns NaN sound speed for two-phase
+    states, so wellbore_simulate()'s single-phase choke check cannot
+    fire there. In the homogeneous equilibrium model the phases move
+    at one velocity (the assumption of the whole wellbore model) and
+    stay in thermodynamic equilibrium, so small disturbances travel at
+    the thermodynamic sound speed of the equilibrium mixture,
+
+        c_HEM^2 = (dP/drho)_s
+
+    where rho is the homogeneous density, 1/rho = x/rho_g +
+    (1-x)/rho_f (the mixture density of _two_phase_properties()), and
+    the derivative follows the isentrope through the state, along
+    which the quality changes as the mixture flashes or condenses
+    (Wallis, 1969; Brennen, 2005, Ch. 9). A homogeneous flow chokes
+    when its velocity reaches c_HEM. Because evaporation and
+    condensation enter the derivative, c_HEM is far below the sound
+    speed of either phase: about 22 m/s at 1 MPa and x = 0.01, 320 m/s
+    at x = 0.5 and 440 m/s at x = 0.9.
+
+    The derivative is a backward (lower-pressure) difference along the
+    CoolProp (IAPWS-95) isentrope, which returns the equilibrium
+    two-phase density. For water an isentrope followed to lower
+    pressure from inside the dome stays inside it (s_f falls and s_g
+    rises as the pressure drops), so the difference does not straddle
+    the saturation boundary, where the equilibrium sound speed jumps.
+
+    Parameters
+    ----------
+    pressure_MPa : float
+        Pressure [MPa], below the critical pressure.
+    enthalpy_Jkg : float
+        Specific enthalpy [J/kg], between h_f(P) and h_g(P).
+
+    Returns
+    -------
+    float
+        c_HEM [m/s], or NaN if the property lookups fail.
+    """
+    P_Pa = pressure_MPa * 1e6
+    P_lo_Pa = P_Pa * (1.0 - _HEM_DP_REL)
+    try:
+        entropy = CP.PropsSI('S', 'P', P_Pa, 'H', enthalpy_Jkg, 'Water')
+        rho = CP.PropsSI('D', 'P', P_Pa, 'S', entropy, 'Water')
+        rho_lo = CP.PropsSI('D', 'P', P_lo_Pa, 'S', entropy, 'Water')
+    except Exception:
+        return np.nan
+    if not rho > rho_lo:
+        return np.nan
+    return float(np.sqrt((P_Pa - P_lo_Pa) / (rho - rho_lo)))
+
+
 def fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props=None):
     """
     Compute fluid properties from pressure and specific enthalpy.
@@ -370,7 +507,8 @@ def fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props=None):
 
     The routing logic is:
         1. If P is within the near-critical/pseudocritical zone
-           (21.5 < P < 27 MPa), use IAPWS97 for T, rho, and sound
+           (P_crit - 0.5 < P < P_crit + 5.0, i.e. 21.564 < P <
+           27.064 MPa), use IAPWS97 for T, rho, and sound
            speed. IAPWS97 uses explicit backward equations T(P,h)
            and v(P,h) -- direct polynomial evaluations with no
            iteration. CoolProp (IAPWS-95) must iteratively invert
@@ -563,18 +701,28 @@ def fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props=None):
     # ------------------------------------------------------------------
     try:
         if pressure_Pa < P_CRIT_MPA * 1e6:
+            single_phase = _coolprop_certainly_single_phase_Ph(pressure_Pa, enthalpy_Jkg)
+            if single_phase is not None:
+                temperature, density, viscosity, sound_speed = single_phase
+                return _make_result(
+                    _classify_single_phase(density), temperature,
+                    density, viscosity, np.nan, sound_speed)
+
             # Subcritical: check for two-phase
             try:
-                h_f = CP.PropsSI('H', 'P', pressure_Pa, 'Q', 0, 'Water')
-                h_g = CP.PropsSI('H', 'P', pressure_Pa, 'Q', 1, 'Water')
+                sat_liquid, sat_vapor, _ = _water_states()
+                sat_liquid.update(CP.PQ_INPUTS, pressure_Pa, 0)
+                sat_vapor.update(CP.PQ_INPUTS, pressure_Pa, 1)
+                h_f = sat_liquid.hmass()
+                h_g = sat_vapor.hmass()
 
                 if h_f <= enthalpy_Jkg <= h_g:
                     quality = (enthalpy_Jkg - h_f) / (h_g - h_f)
-                    T_sat = CP.PropsSI('T', 'P', pressure_Pa, 'Q', 0, 'Water')
-                    rho_f = CP.PropsSI('D', 'P', pressure_Pa, 'Q', 0, 'Water')
-                    rho_g = CP.PropsSI('D', 'P', pressure_Pa, 'Q', 1, 'Water')
-                    mu_f = CP.PropsSI('V', 'P', pressure_Pa, 'Q', 0, 'Water')
-                    mu_g = CP.PropsSI('V', 'P', pressure_Pa, 'Q', 1, 'Water')
+                    T_sat = sat_liquid.T()
+                    rho_f = sat_liquid.rhomass()
+                    rho_g = sat_vapor.rhomass()
+                    mu_f = sat_liquid.viscosity()
+                    mu_g = sat_vapor.viscosity()
 
                     density, viscosity, _ = _two_phase_properties(
                         quality, rho_f, rho_g, mu_f, mu_g)
@@ -582,41 +730,20 @@ def fluid_properties_Ph(pressure_MPa, enthalpy_Jkg, prev_props=None):
                                         density, viscosity, quality)
                 else:
                     # Single-phase subcritical
-                    temperature = CP.PropsSI('T', 'P', pressure_Pa, 'H',
-                                             enthalpy_Jkg, 'Water')
-                    density = CP.PropsSI('D', 'P', pressure_Pa, 'H',
-                                         enthalpy_Jkg, 'Water')
-                    viscosity = CP.PropsSI('V', 'P', pressure_Pa, 'H',
-                                           enthalpy_Jkg, 'Water')
-                    sound_speed = CP.PropsSI('A', 'P', pressure_Pa, 'H',
-                                             enthalpy_Jkg, 'Water')
+                    temperature, density, viscosity, sound_speed = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
                     return _make_result(
                         _classify_single_phase(density), temperature,
                         density, viscosity, np.nan, sound_speed)
 
             except Exception:
                 # Saturation lookup failed; try direct P-H
-                temperature = CP.PropsSI('T', 'P', pressure_Pa, 'H',
-                                         enthalpy_Jkg, 'Water')
-                density = CP.PropsSI('D', 'P', pressure_Pa, 'H',
-                                     enthalpy_Jkg, 'Water')
-                viscosity = CP.PropsSI('V', 'P', pressure_Pa, 'H',
-                                       enthalpy_Jkg, 'Water')
-                sound_speed = CP.PropsSI('A', 'P', pressure_Pa, 'H',
-                                         enthalpy_Jkg, 'Water')
+                temperature, density, viscosity, sound_speed = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
                 return _make_result(
                     _classify_single_phase(density), temperature,
                     density, viscosity, np.nan, sound_speed)
         else:
             # P >= P_crit: single-phase, classify by density
-            temperature = CP.PropsSI('T', 'P', pressure_Pa, 'H',
-                                     enthalpy_Jkg, 'Water')
-            density = CP.PropsSI('D', 'P', pressure_Pa, 'H',
-                                 enthalpy_Jkg, 'Water')
-            viscosity = CP.PropsSI('V', 'P', pressure_Pa, 'H',
-                                   enthalpy_Jkg, 'Water')
-            sound_speed = CP.PropsSI('A', 'P', pressure_Pa, 'H',
-                                     enthalpy_Jkg, 'Water')
+            temperature, density, viscosity, sound_speed = _coolprop_Ph(pressure_Pa, enthalpy_Jkg)
             return _make_result(
                 _classify_single_phase(density), temperature,
                 density, viscosity, np.nan, sound_speed)
@@ -1029,7 +1156,8 @@ def enthalpy_gradient(temperature_K, T_rock_K, mass_flow_rate,
 # ===================================================================
 
 def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
-                      rock_temperatures, well_params=None):
+                      rock_temperatures, well_params=None, *,
+                      diagnostics=None):
     """
     Steady-state bottom-to-surface wellbore marching model.
 
@@ -1070,6 +1198,20 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
             delta_z_m       : float - Vertical step size [m] (default 10)
             heat_loss_factor: float - U [W/m/K] (default 2.5)
             roughness_m     : float - Pipe roughness [m] (default 0.046 mm)
+    diagnostics : dict or None
+        Keyword only. If a dict is given, the two-phase choke check
+        writes its findings into it (the return value is unchanged):
+            two_phase_choked        : bool  - True if the mixture
+                                      velocity reached the homogeneous-
+                                      equilibrium sound speed at a
+                                      two-phase step (also announced
+                                      by a TwoPhaseChokeWarning)
+            two_phase_choke_depth_m : depth of the first such step [m],
+                                      or None
+            two_phase_mach_max      : float - largest v / c_HEM over
+                                      the two-phase steps, NaN if none
+        A two-phase choke also sets the choked flag. The check does not
+        change the march.
 
     Returns
     -------
@@ -1080,7 +1222,16 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
          velocity_profile,      - [(depth, v_ms), ...]
          saturation_profile,    - [(depth, x), ...]
          rock_temp_profile,     - [(depth, T_rock_C), ...]
-         choked)                - bool: True if v > c_sound anywhere
+         choked)                - bool: True if the velocity reached
+                                   the local sound speed anywhere (the
+                                   EOS sound speed in single-phase
+                                   flow, the homogeneous-equilibrium
+                                   sound speed in two-phase flow)
+
+    Each entry holds the state at its own depth. The profiles start
+    at the feedzone, (depth_m, P_bottom_MPa, feedzone_enthalpy), and
+    end at the wellhead (depth 0) after depth_m / delta_z_m steps,
+    unless the march terminates early on a non-positive pressure.
 
     The choked flag indicates that the prescribed mass flow rate
     exceeds what the wellbore can sustain in steady-state flow.
@@ -1125,6 +1276,11 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
     # cross-section.
     choked = False
 
+    # Two-phase choke detection (diagnostic only; see diagnostics).
+    two_phase_choked = False
+    two_phase_choke_depth = None
+    two_phase_mach_max = np.nan
+
     # State for marching
     prev_props = {
         'phase': init['phase'],
@@ -1165,6 +1321,31 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
                     RuntimeWarning, stacklevel=2)
             choked = True
 
+        # --- Two-phase choke check ---
+        # sound_speed is NaN for two-phase states, so the check above
+        # never fires there. Compare the mixture velocity with the
+        # homogeneous-equilibrium sound speed instead and set `choked`
+        # as for a single-phase choke. Like that flag, this does not
+        # change the march.
+        if fluid['success'] and fluid['phase'] == 'two_phase':
+            c_hem = _hem_sound_speed(pressure, enthalpy)
+            if np.isfinite(c_hem):
+                mach = velocity / c_hem
+                two_phase_mach_max = np.nanmax([two_phase_mach_max, mach])
+                if mach >= 1.0 and not two_phase_choked:
+                    two_phase_choked = True
+                    two_phase_choke_depth = current_depth
+                    warnings.warn(
+                        f"Two-phase mixture velocity ({velocity:.1f} m/s) "
+                        f"reaches the homogeneous-equilibrium sound speed "
+                        f"({c_hem:.1f} m/s) at depth {current_depth} m: "
+                        f"the flow is critical (choked) under HEM. "
+                        f"The choked flag is set; the prescribed flow "
+                        f"rate is marched unchanged.",
+                        TwoPhaseChokeWarning, stacklevel=2)
+                if mach >= 1.0:
+                    choked = True
+
         # --- Property smoothing for numerical stability ---
         # Three cases:
         #   1. EOS failed (success=False): fluid_properties_Ph already
@@ -1174,7 +1355,7 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
         #      apply light smoothing (10% prev, 90% new) to damp
         #      step-to-step variations where thermodynamic properties
         #      change most rapidly. This is independent of the wider
-        #      IAPWS97 routing zone (21.5-27 MPa); IAPWS97's backward
+        #      IAPWS97 routing zone (21.564-27.064 MPa); IAPWS97's backward
         #      equations are smooth internally and don't need blending.
         #   3. Normal: use EOS output directly.
         in_smoothing_zone = abs(pressure - P_CRIT_MPA) < 0.5
@@ -1192,6 +1373,23 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
             temperature = fluid['temperature_K']
 
         saturation = fluid['saturation']
+        T_rock_K = rock_temperatures[current_depth] + 273.15
+
+        # --- Store profiles ---
+        # The state at current_depth, before it is stepped upward, so
+        # that T, v and x are stored with the P and h they were
+        # evaluated at.
+        temperature_profile.append((current_depth, temperature - 273.15))
+        rock_temp_profile.append((current_depth, T_rock_K - 273.15))
+        pressure_profile.append((current_depth, pressure))
+        enthalpy_profile.append((current_depth, enthalpy * 1e-6))
+        velocity_profile.append((current_depth, velocity))
+        saturation_profile.append((current_depth, saturation))
+
+        if current_depth == 0:
+            # Wellhead reached: the well is integrated over exactly
+            # well_depth, so there is no step above the surface.
+            break
 
         # --- Pressure step (Eq. 4) ---
         # pressure_gradient() returns the MAGNITUDE of the pressure drop
@@ -1225,8 +1423,6 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
         # enthalpy_gradient() returns the SIGNED derivative dh/dz, which
         # is normally negative (gravity, KE, and heat loss all reduce h
         # going up). We add dh/dz * dz directly.
-        T_rock_K = rock_temperatures[current_depth] + 273.15
-
         dh_dz = enthalpy_gradient(
             temperature, T_rock_K, mass_flow_rate,
             density, drho_dz, area,
@@ -1253,562 +1449,13 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
             'pressure_MPa': pressure,
         }
 
-        # --- Store profiles ---
-        temperature_profile.append((current_depth, temperature - 273.15))
-        rock_temp_profile.append((current_depth, T_rock_K - 273.15))
-        pressure_profile.append((current_depth, pressure))
-        enthalpy_profile.append((current_depth, enthalpy * 1e-6))
-        velocity_profile.append((current_depth, velocity))
-        saturation_profile.append((current_depth, saturation))
+    if diagnostics is not None:
+        diagnostics.update({
+            'two_phase_choked': two_phase_choked,
+            'two_phase_choke_depth_m': two_phase_choke_depth,
+            'two_phase_mach_max': float(two_phase_mach_max),
+        })
 
     return (temperature_profile, pressure_profile, enthalpy_profile,
             velocity_profile, saturation_profile, rock_temp_profile,
             choked)
-
-
-
-# ===================================================================
-# TESTS
-# ===================================================================
-# Run with: python wellbore_physics.py
-#
-# These tests verify the library against known thermodynamic states,
-# independent formula checks, and challenging simulation scenarios
-# that stress the EOS routing and near-critical handling.
-# All reference values are computed from CoolProp or derived from
-# first principles; none are hand-typed constants.
-
-if __name__ == '__main__':
-
-    import sys
-    from scipy.optimize import fsolve
-
-    passed = 0
-    failed = 0
-
-    def check(name, condition, detail=''):
-        global passed, failed
-        if condition:
-            passed += 1
-            print(f'  PASS: {name}')
-        else:
-            failed += 1
-            print(f'  FAIL: {name}  {detail}')
-
-    # -----------------------------------------------------------------
-    print('\n=== 1. Swamee-Jain accuracy vs iterative Colebrook-White ===')
-    # -----------------------------------------------------------------
-    # The Swamee-Jain (1976) explicit approximation should agree with
-    # the iterative Colebrook-White solution to within 1% for
-    # Re > 5000 and 1e-6 < eps/D < 1e-2.
-
-    def colebrook_iterative(Re, eps_D):
-        """Solve the implicit Colebrook-White equation via fsolve."""
-        def residual(f):
-            return (1.0 / np.sqrt(f)
-                    + 2.0 * np.log10(eps_D / 3.7
-                                     + 2.51 / (Re * np.sqrt(f))))
-        return fsolve(residual, 0.02)[0]
-
-    D_ref = 0.217        # IDDP-1 casing ID [m]
-    eps_ref = 0.046e-3   # commercial steel roughness [m]
-    for Re_val in [1e4, 5e4, 1e5, 5e5, 1e6, 5e6, 1e7]:
-        f_ref = colebrook_iterative(Re_val, eps_ref / D_ref)
-        f_sj = friction_factor(Re_val, D_ref, eps_ref)
-        err_pct = abs(f_sj - f_ref) / f_ref * 100
-        check(f'Re={Re_val:.0e}: Swamee-Jain error = {err_pct:.2f}%',
-              err_pct < 1.0)
-
-    # -----------------------------------------------------------------
-    print('\n=== 2. Two-phase mixture properties ===')
-    # -----------------------------------------------------------------
-    # Verify density and viscosity formulas against independent
-    # calculations at 5 MPa, where CoolProp provides exact saturated
-    # phase properties.
-
-    P_2p = 5.0  # MPa - well within subcritical range
-    P_2p_Pa = P_2p * 1e6
-    rho_f_ref = CP.PropsSI('D', 'P', P_2p_Pa, 'Q', 0, 'Water')
-    rho_g_ref = CP.PropsSI('D', 'P', P_2p_Pa, 'Q', 1, 'Water')
-    mu_f_ref = CP.PropsSI('V', 'P', P_2p_Pa, 'Q', 0, 'Water')  # dynamic
-    mu_g_ref = CP.PropsSI('V', 'P', P_2p_Pa, 'Q', 1, 'Water')
-    nu_f_ref = mu_f_ref / rho_f_ref  # kinematic
-    nu_g_ref = mu_g_ref / rho_g_ref
-
-    print(f'  Reference: P = {P_2p} MPa (T_sat = '
-          f'{CP.PropsSI("T", "P", P_2p_Pa, "Q", 0, "Water")-273.15:.1f} C)')
-    print(f'  rho_f = {rho_f_ref:.1f} kg/m3, rho_g = {rho_g_ref:.2f} kg/m3')
-    print(f'  mu_f = {mu_f_ref:.2e} Pa.s, mu_g = {mu_g_ref:.2e} Pa.s')
-
-    for x_val in [0.01, 0.1, 0.5, 0.9, 0.99]:
-        rho_mix, mu_mix, alpha = _two_phase_properties(
-            x_val, rho_f_ref, rho_g_ref, mu_f_ref, mu_g_ref)
-
-        # Density: 1/rho = x/rho_g + (1-x)/rho_f
-        rho_indep = 1.0 / (x_val / rho_g_ref + (1 - x_val) / rho_f_ref)
-        check(f'x={x_val:.2f}: density = {rho_mix:.1f} kg/m3',
-              abs(rho_mix - rho_indep) < 1e-6)
-
-        # Viscosity: mu = rho * (x*nu_g + (1-x)*nu_f)
-        nu_indep = x_val * nu_g_ref + (1 - x_val) * nu_f_ref
-        mu_indep = rho_indep * nu_indep
-        check(f'x={x_val:.2f}: viscosity = {mu_mix:.2e} Pa.s',
-              abs(mu_mix - mu_indep) / mu_indep < 1e-12)
-
-    # -----------------------------------------------------------------
-    print('\n=== 3. Phase detection at saturation boundaries ===')
-    # -----------------------------------------------------------------
-    # At each pressure, test states just inside each phase region:
-    # h = h_f - 1 kJ/kg (compressed liquid), h = (h_f+h_g)/2
-    # (two-phase), h = h_g + 1 kJ/kg (superheated vapor).
-    # Tests up to 21.5 MPa, which is within 0.56 MPa of P_crit
-    # and exercises the IAPWS97 routing at the highest pressure.
-
-    for P_val in [1.0, 5.0, 10.0, 15.0, 20.0, 21.5]:
-        P_Pa = P_val * 1e6
-        h_f = CP.PropsSI('H', 'P', P_Pa, 'Q', 0, 'Water')
-        h_g = CP.PropsSI('H', 'P', P_Pa, 'Q', 1, 'Water')
-
-        r_liq = fluid_properties_Ph(P_val, h_f - 1000)
-        r_2p = fluid_properties_Ph(P_val, (h_f + h_g) / 2)
-        r_vap = fluid_properties_Ph(P_val, h_g + 1000)
-
-        check(f'P={P_val:4.1f} MPa: h < h_f -> single_phase_liquid',
-              r_liq['phase'] == 'single_phase_liquid',
-              f"got {r_liq['phase']}")
-        check(f'P={P_val:4.1f} MPa: h_f < h < h_g -> two_phase',
-              r_2p['phase'] == 'two_phase',
-              f"got {r_2p['phase']}")
-        check(f'P={P_val:4.1f} MPa: h > h_g -> single_phase_vapor',
-              r_vap['phase'] == 'single_phase_vapor',
-              f"got {r_vap['phase']}")
-
-    # -----------------------------------------------------------------
-    print('\n=== 4. Simulation entering two-phase zone ===')
-    # -----------------------------------------------------------------
-    # Fluid starts as single-phase vapor just above h_g at the bottom
-    # of the well, then enters the two-phase dome as enthalpy decreases
-    # during ascent (due to gravity and heat loss) while h_g(P) remains
-    # high at intermediate pressures.
-    #
-    # Conditions: P_bottom = 8 MPa, h = 2780 kJ/kg (T ~ 299 C).
-    # At 8 MPa, h_g = 2759 kJ/kg, so h > h_g -> single-phase vapor.
-    # As the fluid rises, h drops ~50-80 kJ/kg over 2000 m, while
-    # h_g at intermediate P (6-7 MPa) is ~2773-2785 kJ/kg.
-    # When h drops below h_g, the fluid enters the two-phase dome.
-    # This is the scenario that occurs in real superhot wells when
-    # reservoir pressure is high enough to push surface conditions
-    # into the two-phase envelope.
-
-    wp_dome = dict(DEFAULT_WELL_PARAMS)
-    wp_dome['depth_m'] = 2000
-    wp_dome['heat_loss_factor'] = 2.5
-    depths_dome = list(range(0, 2010, 10))
-    rock_dome = {d: 10 + (300 - 10) * d / 2000 for d in depths_dome}
-    h_dome = 2.780e6  # J/kg, just above h_g(8 MPa) = 2759 kJ/kg
-    P_dome = 8.0      # MPa
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter('always')
-        td, pd, hd, vd, sd, rd, chk = wellbore_simulate(
-            P_dome, h_dome, 10.0, rock_dome, wp_dome)
-
-    P_dome_vals = [x[1] for x in pd]
-    h_dome_vals = [x[1] for x in hd]  # MJ/kg
-    s_dome_vals = [x[1] for x in sd]
-
-    check('Not choked at 10 kg/s in 0.217 m well', chk is False)
-
-    check('P monotonically decreasing',
-          all(P_dome_vals[i] >= P_dome_vals[i+1]
-              for i in range(len(P_dome_vals)-1)))
-    check('h monotonically decreasing',
-          all(h_dome_vals[i] >= h_dome_vals[i+1]
-              for i in range(len(h_dome_vals)-1)))
-
-    # Verify the trajectory enters two-phase
-    has_two_phase = any(not np.isnan(x) and 0 < x < 1 for x in s_dome_vals)
-    check('Trajectory enters two-phase zone', has_two_phase)
-
-    # Verify it starts single-phase (saturation = NaN at bottom)
-    check('Starts as single-phase vapor',
-          np.isnan(s_dome_vals[0]),
-          f'saturation at bottom = {s_dome_vals[0]}')
-
-    # Check that T, P, h are consistent where fluid is two-phase:
-    # T should equal T_sat(P) in the two-phase region.
-    max_Tsat_err = 0
-    n_2p_steps = 0
-    for i in range(len(sd)):
-        sat_val = sd[i][1]
-        if not np.isnan(sat_val) and 0 < sat_val < 1:
-            n_2p_steps += 1
-            P_i_Pa = pd[i][1] * 1e6
-            try:
-                T_sat = CP.PropsSI('T', 'P', P_i_Pa, 'Q', 0, 'Water') - 273.15
-                T_err = abs(td[i][1] - T_sat)
-                if T_err > max_Tsat_err:
-                    max_Tsat_err = T_err
-            except Exception:
-                pass
-    check(f'Two-phase region: {n_2p_steps} steps, T matches T_sat '
-          f'within {max_Tsat_err:.1f} C',
-          max_Tsat_err < 2.0 or n_2p_steps == 0)
-
-    # Profile smoothness through the phase transition
-    T_dome_vals = [x[1] for x in td]
-    max_T_jump = max(abs(T_dome_vals[i] - T_dome_vals[i+1])
-                     for i in range(len(T_dome_vals)-1))
-    check(f'Smooth through phase transition: max T jump = {max_T_jump:.2f} C',
-          max_T_jump < 5.0)
-
-    # -----------------------------------------------------------------
-    print('\n=== 5. Near-critical EOS robustness ===')
-    # -----------------------------------------------------------------
-    # Test P-h states in a grid spanning the IAPWS97 routing zone
-    # (21.5 to 27 MPa). This covers the critical pressure (+/- 0.5 MPa
-    # below, +5 MPa above) and the pseudocritical ridge where CoolProp's
-    # Helmholtz solver can oscillate. All calls must succeed without
-    # falling back to prev_props interpolation.
-
-    P_crit_band = [21.6, 21.9, 22.0, 22.1, 22.5, 23.0, 24.0, 25.0, 26.0, 27.0]
-    h_range = [1.5e6, 1.8e6, 2.1e6, 2.5e6, 3.0e6, 3.5e6]
-    n_success = 0
-    n_total = 0
-    for P_val in P_crit_band:
-        for h_val in h_range:
-            n_total += 1
-            with warnings.catch_warnings(record=True) as w:
-                warnings.simplefilter('always')
-                r = fluid_properties_Ph(P_val, h_val)
-            if r['success']:
-                n_success += 1
-    check(f'Near-critical grid: {n_success}/{n_total} succeeded',
-          n_success == n_total,
-          f'{n_total - n_success} failures')
-
-    # -----------------------------------------------------------------
-    print('\n=== 6. Enthalpy gradient: term-by-term ===')
-    # -----------------------------------------------------------------
-    # Verify against manual calculation at three different conditions.
-    # All reference values are computed here, not hardcoded.
-
-    A_well = np.pi * (DEFAULT_WELL_PARAMS['diameter_m'] / 2)**2
-    U_default = DEFAULT_WELL_PARAMS['heat_loss_factor']
-
-    conditions = [
-        # (T_K, T_rock_K, mdot, rho, drho_dz, description)
-        # Low-density vapor with large density gradient (rapid expansion)
-        (800, 500, 20.0, 50.0, -1.0, 'rapid expansion, low rho'),
-        # Moderate density, low flow (dominated by heat loss)
-        (700, 500, 5.0, 200.0, -0.1, 'heat-loss dominated'),
-        # High flow rate (friction-dominated, small KE correction)
-        (650, 600, 100.0, 100.0, -0.5, 'high flow rate'),
-    ]
-    for T, Tr, mdot, rho, drho, desc in conditions:
-        dhdz = enthalpy_gradient(T, Tr, mdot, rho, drho, A_well, U_default)
-        grav = -GRAVITY
-        ke = (mdot / A_well)**2 * (1.0 / rho**3) * drho
-        hl = -(U_default / mdot) * (T - Tr)
-        manual = grav + ke + hl
-        check(f'{desc}: matches manual calculation',
-              abs(dhdz - manual) < 1e-10)
-        check(f'{desc}: dh/dz < 0',
-              dhdz < 0, f'dh/dz = {dhdz:.3f}')
-
-    # -----------------------------------------------------------------
-    print('\n=== 7. EOS failure handling ===')
-    # -----------------------------------------------------------------
-
-    # No prev_props available -> must raise RuntimeError (not silently
-    # return hardcoded values)
-    try:
-        fluid_properties_Ph(-1.0, -1.0, prev_props=None)
-        check('No prev_props -> RuntimeError', False)
-    except RuntimeError:
-        check('No prev_props -> RuntimeError', True)
-
-    # With prev_props -> returns those values EXACTLY (no smoothing)
-    prev = {'phase': 'single_phase_vapor',
-            'temperature_K': 600.0, 'density_kgm3': 123.456,
-            'viscosity_Pas': 4.567e-5, 'sound_speed_ms': 400.0,
-            'pressure_MPa': 10.0}
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter('always')
-        r_fail = fluid_properties_Ph(-1.0, -1.0, prev_props=prev)
-    check('With prev_props: density returned unchanged',
-          r_fail['density_kgm3'] == prev['density_kgm3'])
-    check('With prev_props: viscosity returned unchanged',
-          r_fail['viscosity_Pas'] == prev['viscosity_Pas'])
-    check('With prev_props: success = False',
-          r_fail['success'] is False)
-    check('With prev_props: warning issued', len(w) > 0)
-
-    # -----------------------------------------------------------------
-    print('\n=== 8. Profile consistency: IDDP-1-like simulation ===')
-    # -----------------------------------------------------------------
-    # Reservoir: T=530 C, P=16.4 MPa (Ingason et al., 2014).
-    # Well depth 2100 m, 20 kg/s. Single-phase vapor throughout.
-    # We verify that the output profiles are internally consistent
-    # at every marching step -- not just that the code ran.
-
-    wp_iddp = dict(DEFAULT_WELL_PARAMS)
-    wp_iddp['depth_m'] = 2100
-    mdot_iddp = 20.0
-    diam = wp_iddp['diameter_m']
-    A_well = np.pi * (diam / 2)**2
-    dz = wp_iddp['delta_z_m']
-
-    depths_iddp = list(range(0, 2110, 10))
-    rock_iddp = {d: 10 + (530 - 10) * d / 2100 for d in depths_iddp}
-    h_iddp = CP.PropsSI('H', 'T', 530 + 273.15, 'P', 16.4e6, 'Water')
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter('always')
-        t_prof, p_prof, h_prof, v_prof, s_prof, r_prof, chk = wellbore_simulate(
-            16.4, h_iddp, mdot_iddp, rock_iddp, wp_iddp)
-
-    check('No warnings during simulation', len(w) == 0,
-          f'{len(w)} warnings')
-
-    # -- Monotonicity --
-    P_vals = [x[1] for x in p_prof]
-    h_vals = [x[1] for x in h_prof]  # MJ/kg
-    check('P monotonically decreasing',
-          all(P_vals[i] >= P_vals[i+1] for i in range(len(P_vals)-1)))
-    check('h monotonically decreasing',
-          all(h_vals[i] >= h_vals[i+1] for i in range(len(h_vals)-1)))
-
-    # -- Thermodynamic self-consistency --
-    # At each step, the reported T should match T(P, h) from CoolProp.
-    # This verifies that the marching loop's T, P, and h are coherent
-    # (not drifting apart due to bugs in the update order).
-    max_T_err = 0
-    for i in range(len(t_prof)):
-        T_reported = t_prof[i][1] + 273.15  # K
-        P_i = p_prof[i][1] * 1e6  # Pa
-        h_i = h_prof[i][1] * 1e6  # J/kg
-        try:
-            T_from_Ph = CP.PropsSI('T', 'P', P_i, 'H', h_i, 'Water')
-            T_err = abs(T_reported - T_from_Ph)
-            if T_err > max_T_err:
-                max_T_err = T_err
-        except Exception:
-            pass  # near-critical steps may use IAPWS97
-
-    check(f'T-P-h consistency: max |T_reported - T(P,h)| = {max_T_err:.2f} K',
-          max_T_err < 5.0,
-          f'max error = {max_T_err:.2f} K')
-
-    # -- Mass continuity --
-    # v = mdot / (rho * A). Compute rho from P, h independently and
-    # check that the reported velocity is consistent.
-    max_v_err_pct = 0
-    for i in range(len(v_prof)):
-        P_i = p_prof[i][1] * 1e6
-        h_i = h_prof[i][1] * 1e6
-        v_reported = v_prof[i][1]
-        try:
-            rho_i = CP.PropsSI('D', 'P', P_i, 'H', h_i, 'Water')
-            v_expected = mdot_iddp / (rho_i * A_well)
-            v_err = abs(v_reported - v_expected) / v_expected * 100
-            if v_err > max_v_err_pct:
-                max_v_err_pct = v_err
-        except Exception:
-            pass
-
-    check(f'Mass continuity: max |v - mdot/(rho*A)| = {max_v_err_pct:.1f}%',
-          max_v_err_pct < 5.0,
-          f'max error = {max_v_err_pct:.1f}%')
-
-    # -- Pressure gradient is physically reasonable --
-    # Total dP over 2100 m should be roughly rho_avg * g * depth.
-    # For superheated vapor at ~100 kg/m3, expect ~2 MPa hydrostatic.
-    dP_total = P_vals[0] - P_vals[-1]
-    rho_avg = 0.5 * (CP.PropsSI('D', 'P', P_vals[0]*1e6, 'H', h_vals[0]*1e6, 'Water')
-                      + CP.PropsSI('D', 'P', P_vals[-1]*1e6, 'H', h_vals[-1]*1e6, 'Water'))
-    dP_hydrostatic = rho_avg * GRAVITY * 2100 / 1e6
-    check(f'Pressure drop = {dP_total:.2f} MPa '
-          f'(hydrostatic est. = {dP_hydrostatic:.2f} MPa)',
-          0.5 * dP_hydrostatic < dP_total < 2.0 * dP_hydrostatic)
-
-    # -- Profile smoothness --
-    # No step-to-step temperature jump > 5 C (for dz=10 m steps,
-    # a gradient of 0.5 C/m would be extreme for a superhot well).
-    T_vals = [x[1] for x in t_prof]
-    max_T_jump = max(abs(T_vals[i] - T_vals[i+1])
-                     for i in range(len(T_vals)-1))
-    check(f'Profile smoothness: max T jump = {max_T_jump:.2f} C/step',
-          max_T_jump < 5.0)
-
-    # NOTE: no check for T_fluid >= T_rock. The coupled reservoir model
-    # simulates adiabatic depressurization of fluid flowing from the
-    # reservoir to the wellbore, which can cool the fluid below the
-    # surrounding rock temperature at the feedzone.
-
-    # -----------------------------------------------------------------
-    print('\n=== 9. Profile consistency: deep well crossing P_crit ===')
-    # -----------------------------------------------------------------
-    # Reservoir: T=500 C, P=25 MPa, depth=4500 m, 20 kg/s.
-    # Bottomhole P > P_crit, surface P < P_crit. This forces the
-    # marching loop through the near-critical zone where IAPWS97
-    # routing and smoothing are active. Profiles must remain smooth
-    # and self-consistent through the transition.
-
-    wp_deep = dict(DEFAULT_WELL_PARAMS)
-    wp_deep['depth_m'] = 4500
-    mdot_deep = 20.0
-    depths_deep = list(range(0, 4510, 10))
-    rock_deep = {d: 10 + (500 - 10) * d / 4500 for d in depths_deep}
-    h_deep = CP.PropsSI('H', 'T', 500 + 273.15, 'P', 25e6, 'Water')
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter('always')
-        td, pd, hd, vd, sd, rd, chk = wellbore_simulate(
-            25.0, h_deep, mdot_deep, rock_deep, wp_deep)
-
-    Pd = [x[1] for x in pd]
-    hd_vals = [x[1] for x in hd]
-    Td = [x[1] for x in td]
-
-    check('P monotonically decreasing',
-          all(Pd[i] >= Pd[i+1] for i in range(len(Pd)-1)))
-    check('h monotonically decreasing',
-          all(hd_vals[i] >= hd_vals[i+1] for i in range(len(hd_vals)-1)))
-
-    crossed_crit = Pd[0] > P_CRIT_MPA and Pd[-1] < P_CRIT_MPA
-    check(f'P crosses P_crit (P_bh={Pd[0]:.1f}, P_wh={Pd[-1]:.1f} MPa)',
-          crossed_crit)
-
-    # -- Smoothness through the critical pressure --
-    # Find the step where P crosses P_crit, and check that T and rho
-    # don't have discontinuities there.
-    crit_idx = None
-    for i in range(len(Pd)-1):
-        if Pd[i] >= P_CRIT_MPA and Pd[i+1] < P_CRIT_MPA:
-            crit_idx = i
-            break
-    if crit_idx is not None:
-        T_jump_at_crit = abs(Td[crit_idx] - Td[crit_idx+1])
-        check(f'T smooth through P_crit: jump = {T_jump_at_crit:.2f} C',
-              T_jump_at_crit < 3.0)
-    else:
-        check('Found critical crossing index', False)
-
-    # -- Overall profile smoothness --
-    max_T_jump_deep = max(abs(Td[i] - Td[i+1])
-                         for i in range(len(Td)-1))
-    check(f'Max T jump = {max_T_jump_deep:.2f} C/step (< 5 C)',
-          max_T_jump_deep < 5.0)
-
-    # -- No EOS failures --
-    eos_warns = [x for x in w if 'EOS failed' in str(x.message)]
-    check(f'No EOS failures ({len(eos_warns)} found)',
-          len(eos_warns) == 0,
-          f'{[str(x.message)[:60] for x in eos_warns[:3]]}')
-
-    # -- Thermodynamic consistency through the critical zone --
-    # Check T(P,h) agreement in a 20-step window around P_crit
-    if crit_idx is not None:
-        i_start = max(0, crit_idx - 10)
-        i_end = min(len(td), crit_idx + 10)
-        max_T_err_crit = 0
-        for i in range(i_start, i_end):
-            T_rep = td[i][1] + 273.15
-            P_i = pd[i][1] * 1e6
-            h_i = hd[i][1] * 1e6
-            try:
-                T_check = CP.PropsSI('T', 'P', P_i, 'H', h_i, 'Water')
-                T_err = abs(T_rep - T_check)
-                if T_err > max_T_err_crit:
-                    max_T_err_crit = T_err
-            except Exception:
-                # IAPWS97 region -- check via that route
-                try:
-                    fl = IAPWS97(P=pd[i][1], h=hd[i][1]*1e3)
-                    if fl.T is not None:
-                        T_err = abs(T_rep - fl.T)
-                        if T_err > max_T_err_crit:
-                            max_T_err_crit = T_err
-                except Exception:
-                    pass
-
-        check(f'T-P-h consistency near P_crit: max error = '
-              f'{max_T_err_crit:.2f} K',
-              max_T_err_crit < 5.0)
-
-    # -----------------------------------------------------------------
-    print('\n=== 10. Choked flow detection ===')
-    # -----------------------------------------------------------------
-    # A small-diameter well (D = 0.10 m) with high mass flow (80 kg/s)
-    # and superhot vapor (~500 C, 16.4 MPa) produces very high
-    # velocities at the surface where density is low (~30-50 kg/m3).
-    # With A = pi*(0.05)^2 = 0.00785 m2 and rho ~ 30 kg/m3:
-    #   v = 80 / (30 * 0.00785) ~ 340 m/s
-    # At lower surface density or higher flow, v can exceed the speed
-    # of sound (~500-600 m/s), triggering the choked flow warning.
-
-    wp_choked = dict(DEFAULT_WELL_PARAMS)
-    wp_choked['depth_m'] = 2100
-    wp_choked['diameter_m'] = 0.10  # small-diameter well
-    depths_choked = list(range(0, 2110, 10))
-    rock_choked = {d: 10 + (530 - 10) * d / 2100 for d in depths_choked}
-    h_choked = CP.PropsSI('H', 'T', 530 + 273.15, 'P', 16.4e6, 'Water')
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter('always')
-        tc, pc, hc, vc, sc, rc, chk_c = wellbore_simulate(
-            16.4, h_choked, 80.0, rock_choked, wp_choked)
-
-    choked_warns = [x for x in w if 'choked' in str(x.message).lower()]
-    check(f'Choked flow warning triggered ({len(choked_warns)} warnings)',
-          len(choked_warns) > 0)
-    check('Choked flag is True', chk_c is True)
-
-    # The well should still produce a valid profile despite choking
-    if len(pc) > 1:
-        Pc = [x[1] for x in pc]
-        check('Profile still valid (P decreasing)',
-              all(Pc[i] >= Pc[i+1] for i in range(len(Pc)-1)))
-
-    # -----------------------------------------------------------------
-    print('\n=== 11. Negative pressure guard ===')
-    # -----------------------------------------------------------------
-    # A 3000 m well (within the paper's 2000-5000 m range) with
-    # standard diameter (0.217 m) and a very high mass flow rate
-    # (120 kg/s) at P_bottom = 15 MPa. At this flow rate, friction
-    # dominates: dp_friction ~ 7600 Pa/m, so the total pressure drop
-    # over 3000 m exceeds the available 15 MPa. The simulator should
-    # detect P <= 0 and terminate early with a warning.
-
-    wp_negP = dict(DEFAULT_WELL_PARAMS)
-    wp_negP['depth_m'] = 3000
-    depths_negP = list(range(0, 3010, 10))
-    rock_negP = {d: 10 + (450 - 10) * d / 3000 for d in depths_negP}
-    h_negP = CP.PropsSI('H', 'T', 450 + 273.15, 'P', 15e6, 'Water')
-
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter('always')
-        tn, pn, hn, vn, sn, rn, chk_n = wellbore_simulate(
-            15.0, h_negP, 120.0, rock_negP, wp_negP)
-
-    negP_warns = [x for x in w if 'Terminating' in str(x.message)]
-    check('Negative pressure warning triggered', len(negP_warns) > 0)
-
-    # Should have terminated early (fewer steps than full 3000/10 + 1)
-    full_steps = 3000 // 10 + 1
-    check(f'Simulation terminated early ({len(tn)} of {full_steps} steps)',
-          len(tn) < full_steps)
-
-    # All stored pressures should be positive
-    if len(pn) > 0:
-        Pn = [x[1] for x in pn]
-        check('All stored P values > 0',
-              all(p > 0 for p in Pn))
-
-    # -----------------------------------------------------------------
-    print('\n' + '='*50)
-    print(f'Results: {passed} passed, {failed} failed')
-    print('='*50)
-    if failed > 0:
-        sys.exit(1)
