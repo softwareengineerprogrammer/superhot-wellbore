@@ -127,7 +127,7 @@ input file; see `example_SHR-4.txt` in the GEOPHIRES examples and the
 To install the latest release on its own:
 
 ```bash
-pip install git+https://github.com/softwareengineerprogrammer/superhot-wellbore.git@v1.1.0
+pip install git+https://github.com/softwareengineerprogrammer/superhot-wellbore.git@v1.2.0
 ```
 
 The client also runs the package's power cycle (`power_cycle.py`) at every
