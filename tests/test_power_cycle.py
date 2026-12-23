@@ -845,3 +845,157 @@ class TestDryStageLossesCarriedIntoWetStage:
         r = _two_stage_turbine(1.0, h_in, 1.0, self.PP)
         s_out = CP.PropsSI('S', 'H', r['h_exit_MJkg'] * 1e6, 'P', self.P_COND * 1e6, 'Water')
         assert s_out >= s_in
+
+
+# ====================================================================
+# 10. BINARY CYCLE: APPROACH TEMPERATURE INSIDE THE HEAT EXCHANGER
+# ====================================================================
+
+
+def _binary(T_C, P_MPa, mass_flow=30.0, **pp):
+    """Run the analysis on a single-phase wellhead at (T, P) and return (result, wellhead enthalpy [J/kg])."""
+    h_MJkg = _h_MJkg(T_C, P_MPa)
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', RuntimeWarning)
+        r = power_cycle_analysis(_mock_cm(mass_flow, P_MPa, h_MJkg), pp or None)
+    assert r['success'] and r['cycle'] == 'binary', r
+    return r, h_MJkg * 1e6
+
+
+def _approach_profile_K(r, h_gf_in, T_C, P_MPa, pp):
+    """
+    Temperature difference between geofluid and working fluid along the
+    heat exchanger, from the reported geofluid outlet temperature alone:
+    2001 points, equally spaced in heat transferred, hot end first.
+    """
+    P_gf, P_wf = P_MPa * 1e6, pp['P_wf_MPa'] * 1e6
+    h_wf_in = CP.PropsSI('H', 'T', pp['T_wf_inlet_C'] + 273.15, 'P', P_wf, 'Water')
+    h_wf_out = CP.PropsSI('H', 'T', T_C - pp['delta_T_pinch_C'] + 273.15, 'P', P_wf, 'Water')
+    h_gf_out = CP.PropsSI('H', 'T', r['T_gf_out_C'] + 273.15, 'P', P_gf, 'Water')
+    fraction = np.linspace(0.0, 1.0, 2001)
+    T_gf = CP.PropsSI('T', 'H', h_gf_in - fraction * (h_gf_in - h_gf_out), 'P', P_gf, 'Water')
+    T_wf = CP.PropsSI('T', 'H', h_wf_out - fraction * (h_wf_out - h_wf_in), 'P', P_wf, 'Water')
+    return T_gf - T_wf
+
+
+class TestBinaryApproachTemperature:
+    """
+    The working fluid flow follows from the energy balance with the
+    geofluid cooled to T_reject, unless that would bring the streams
+    closer than delta_T_pinch inside the exchanger. Dense and
+    supercritical geofluid does: it reaches the temperature at which
+    the working fluid boils (179.9 C at 1 MPa) with too little heat
+    left to preheat the flow. The flow is then capped, the geofluid
+    leaves warmer than T_reject, and the cycle makes less power than
+    the energy balance alone would give.
+    """
+
+    # (T [C], P [MPa]) of wellheads the cap applies to: a vapor-like
+    # supercritical one and a superheated one just above saturation at
+    # high pressure
+    LIMITED = [(390.7, 21.5735), (450.0, 25.0), (400.0, 25.0), (380.0, 20.0)]
+    # ... and of superheated steam with enough heat above the boiling
+    # temperature of the working fluid, which it does not apply to
+    NOT_LIMITED = [(400.0, 5.0), (480.0, 10.0), (550.0, 15.0), (300.0, 2.0)]
+
+    @pytest.mark.parametrize('T_C, P_MPa', LIMITED + NOT_LIMITED)
+    def test_approach_temperature_is_kept_everywhere(self, T_C, P_MPa):
+        pp = _merge_params(None)
+        r, h_gf_in = _binary(T_C, P_MPa)
+        approach = _approach_profile_K(r, h_gf_in, T_C, P_MPa, pp)
+        assert approach[0] == pytest.approx(pp['delta_T_pinch_C'], abs=1e-6), 'hot end'
+        assert approach.min() >= pp['delta_T_pinch_C'] - 0.02, f'minimum approach {approach.min():.2f} K'
+
+    @pytest.mark.parametrize('T_C, P_MPa', LIMITED)
+    def test_limited_flow_pinches_where_the_working_fluid_boils(self, T_C, P_MPa):
+        pp = _merge_params(None)
+        r, h_gf_in = _binary(T_C, P_MPa)
+        assert r['pinch_limited']
+        assert r['T_gf_out_C'] > pp['T_reject_C'] + 1.0
+        # Geofluid temperature opposite the working fluid's bubble point
+        P_gf, P_wf = P_MPa * 1e6, pp['P_wf_MPa'] * 1e6
+        h_wf_in = CP.PropsSI('H', 'T', pp['T_wf_inlet_C'] + 273.15, 'P', P_wf, 'Water')
+        h_wf_out = CP.PropsSI('H', 'T', T_C - pp['delta_T_pinch_C'] + 273.15, 'P', P_wf, 'Water')
+        h_wf_bubble = CP.PropsSI('H', 'P', P_wf, 'Q', 0, 'Water')
+        h_gf_out = CP.PropsSI('H', 'T', r['T_gf_out_C'] + 273.15, 'P', P_gf, 'Water')
+        ratio = (h_gf_in - h_gf_out) / (h_wf_out - h_wf_in)
+        T_gf = CP.PropsSI('T', 'H', h_gf_in - ratio * (h_wf_out - h_wf_bubble), 'P', P_gf, 'Water')
+        T_bubble = CP.PropsSI('T', 'P', P_wf, 'Q', 0, 'Water')
+        assert T_gf - T_bubble == pytest.approx(pp['delta_T_pinch_C'], abs=1e-3)
+
+    @pytest.mark.parametrize('T_C, P_MPa', NOT_LIMITED)
+    def test_unlimited_flow_cools_the_geofluid_to_the_reject_temperature(self, T_C, P_MPa):
+        pp = _merge_params(None)
+        r, _ = _binary(T_C, P_MPa)
+        assert not r['pinch_limited']
+        assert r['T_gf_out_C'] == pytest.approx(pp['T_reject_C'], abs=1e-6)
+
+    def test_newberry_like_supercritical_wellhead(self):
+        """
+        60 kg/s at 21.57 MPa and 390.7 C, rejected at 50 C: the energy
+        balance alone gives 0.798 kg of working fluid per kg of
+        geofluid and 36.08 MW, with the geofluid 16.6 K colder than the
+        working fluid where it starts to boil. The 5 K approach allows
+        0.761 kg/kg: 34.38 MW, with the geofluid leaving at 77.8 C.
+        """
+        r, _ = _binary(390.7, 21.5735, mass_flow=60.0, T_reject_C=50.0, T_ambient_C=2.0)
+        assert r['pinch_limited']
+        assert r['power_MWe'] == pytest.approx(34.38, abs=0.05)
+        assert r['T_gf_out_C'] == pytest.approx(77.8, abs=0.2)
+
+    def test_power_and_heat_input_scale_with_the_limited_flow(self):
+        """
+        The cap changes how much working fluid runs, not what a
+        kilogram of it does: the power is the turbine work of the
+        capped flow, below that of the energy-balance flow, and the
+        thermal efficiency is the turbine work over the heat a
+        kilogram of working fluid takes up.
+        """
+        pp = _merge_params(None)
+        T_C, P_MPa, mass_flow = 390.7, 21.5735, 30.0
+        r, h_gf_in = _binary(T_C, P_MPa, mass_flow=mass_flow)
+        P_wf = pp['P_wf_MPa'] * 1e6
+        h_wf_in = CP.PropsSI('H', 'T', pp['T_wf_inlet_C'] + 273.15, 'P', P_wf, 'Water')
+        h_wf_out = CP.PropsSI('H', 'T', T_C - pp['delta_T_pinch_C'] + 273.15, 'P', P_wf, 'Water')
+        work = _two_stage_turbine(1.0, h_wf_out, pp['P_wf_MPa'], pp)['power_MWe'] * 1e6  # J per kg of working fluid
+
+        h_gf_out = CP.PropsSI('H', 'T', r['T_gf_out_C'] + 273.15, 'P', P_MPa * 1e6, 'Water')
+        m_wf = mass_flow * (h_gf_in - h_gf_out) / (h_wf_out - h_wf_in)
+        assert r['power_MWe'] == pytest.approx(m_wf * work / 1e6, rel=1e-6)
+        assert r['eta_thermal'] == pytest.approx(work / (h_wf_out - h_wf_in), rel=1e-6)
+
+        h_gf_reject = CP.PropsSI('H', 'T', pp['T_reject_C'] + 273.15, 'P', P_MPa * 1e6, 'Water')
+        m_wf_energy_balance = mass_flow * (h_gf_in - h_gf_reject) / (h_wf_out - h_wf_in)
+        assert r['power_MWe'] < 0.97 * m_wf_energy_balance * work / 1e6
+
+    def test_wider_approach_gives_less_power(self):
+        powers = [_binary(390.7, 21.5735, delta_T_pinch_C=dT)[0]['power_MWe'] for dT in (2.0, 5.0, 10.0, 20.0)]
+        assert all(a > b for a, b in zip(powers, powers[1:])), powers
+
+    @pytest.mark.parametrize('T_C, P_MPa', NOT_LIMITED)
+    def test_cold_end_keeps_the_approach_too(self, T_C, P_MPa):
+        """
+        A reject temperature 1 K above the working fluid inlet would
+        leave a 1 K approach at the cold end. The geofluid leaves at
+        least delta_T_pinch above the working fluid inlet instead.
+        """
+        pp = _merge_params({'T_reject_C': 41.0})
+        r, h_gf_in = _binary(T_C, P_MPa, T_reject_C=41.0)
+        assert r['pinch_limited']
+        assert r['T_gf_out_C'] >= pp['T_wf_inlet_C'] + pp['delta_T_pinch_C'] - 1e-6
+        assert _approach_profile_K(r, h_gf_in, T_C, P_MPa, pp).min() >= pp['delta_T_pinch_C'] - 0.02
+
+    def test_steam_that_condenses_below_the_working_fluid_boiling_point(self):
+        """
+        Superheated steam at 0.8 MPa and 230 C condenses at 170.4 C,
+        below the 179.9 C at which the working fluid boils, so only its
+        superheat above 184.9 C can evaporate working fluid. The cycle
+        runs on that alone and the steam leaves uncondensed.
+        """
+        r, h_gf_in = _binary(230.0, 0.8)
+        assert r['pinch_limited']
+        T_sat = CP.PropsSI('T', 'P', 0.8e6, 'Q', 1, 'Water') - 273.15
+        assert r['T_gf_out_C'] > T_sat
+        heat_used = h_gf_in - CP.PropsSI('H', 'T', r['T_gf_out_C'] + 273.15, 'P', 0.8e6, 'Water')
+        assert heat_used < 0.06 * (h_gf_in - CP.PropsSI('H', 'T', 60.0 + 273.15, 'P', 0.8e6, 'Water'))
+        assert 0 < r['specific_output_MJkg'] < 0.05

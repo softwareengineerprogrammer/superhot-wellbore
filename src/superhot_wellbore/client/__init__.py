@@ -88,6 +88,7 @@ from .config import (
     DECLINE_MODES,
     HOLD_MODES,
     INFLOW_MODES,
+    INFLOW_PROPERTY_MODES,
     PUMP_ENVELOPES,
     PUMP_MODES,
     ROCK_TEMPERATURE_MODES,
@@ -135,6 +136,7 @@ __all__ = [
     'CONTROL_MODES',
     'HOLD_MODES',
     'INFLOW_MODES',
+    'INFLOW_PROPERTY_MODES',
     'PUMP_MODES',
     'PUMP_ENVELOPES',
     # Pump stage

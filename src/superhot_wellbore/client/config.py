@@ -759,11 +759,16 @@ class PowerCycleConfig:
     T_ambient_C : float
         Dead-state (ambient) temperature for exergy [C].
     T_reject_C : float
-        Geofluid rejection temperature of the binary heat exchanger [C].
+        Temperature to which the binary heat exchanger cools the
+        geofluid [C]. The geofluid leaves warmer where cooling it
+        this far would bring it closer than delta_T_pinch_C to the
+        working fluid inside the exchanger.
     T_wf_inlet_C : float
         Working fluid heat exchanger inlet temperature [C].
     delta_T_pinch_C : float
-        Heat exchanger pinch point temperature difference [C].
+        Smallest temperature difference between geofluid and working
+        fluid in the heat exchanger [K]: the approach at its hot end
+        and the limit kept everywhere else.
     P_wf_MPa : float
         Working fluid pressure of the binary cycle [MPa].
     P_condenser_MPa : float

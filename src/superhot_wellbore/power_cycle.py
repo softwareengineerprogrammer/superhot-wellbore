@@ -37,9 +37,9 @@ turbine power output. The key simplifications are:
        This is motivated by the finding that water-based cycles
        may outperform traditional ORC fluids at superhot
        temperatures (Dichter, 2025). The heat exchanger is modeled
-       as a simple counter-flow balance with a configurable pinch
-       point approach (default 5 K); no detailed pinch analysis
-       is performed.
+       as a counter-flow balance at one working fluid pressure
+       that keeps a configurable approach temperature (default
+       5 K) at its hot end and everywhere inside it.
 
     4. Fixed flash pressure: the flash cycle uses a single flash
        to a fixed pressure (default 1.0 MPa) rather than
@@ -106,6 +106,11 @@ Binary cycle (superheated or single-phase vapor inlet):
     2016, Eqs. 8.9-8.10, 8.13, 8.16; Mines, 2016, Eq. 13.2):
 
         m_gf * (h_gf,in - h_gf,out) = m_wf * (h_wf,out - h_wf,in)
+
+    The geofluid is cooled to T_reject, or to the higher temperature
+    below which the two streams would come closer than
+    delta_T_pinch somewhere inside the exchanger, usually where the
+    working fluid starts to boil.
 
     The working fluid is then expanded through a two-stage turbine
     (dry expansion from superheated to saturated vapor, then wet
@@ -407,6 +412,14 @@ def power_cycle_analysis(coupled_result, params=None):
         'exergy_rate_fz_MW'   : float - Exergetic power at feedzone [MW]
                                         (NaN if not available)
         'success'             : bool  - True if calculation completed
+    and, for the binary cycle only:
+        'T_gf_out_C'          : float - Temperature at which the
+                                        geofluid leaves the heat
+                                        exchanger [C]
+        'pinch_limited'       : bool  - True if the approach
+                                        temperature inside the heat
+                                        exchanger, not T_reject, set
+                                        the working fluid flow
 
     Notes
     -----
@@ -644,11 +657,25 @@ def _binary_cycle(m_gf, h_gf_in, T_gf_C, P_gf_MPa, pp):
 
         m_gf * (h_gf,in - h_gf,out) = m_wf * (h_wf,out - h_wf,in)
 
+    with the geofluid cooled to T_reject, unless that flow would
+    bring the two streams closer than delta_T_pinch somewhere inside
+    the exchanger (the pinch point of DiPippo, 2016, Sec. 8.2). The
+    flow is then the largest that keeps that approach everywhere
+    (_binary_flow_ratio_limit), and the geofluid leaves warmer than
+    T_reject: the heat below its outlet temperature is not converted.
+    The usual limit is where the working fluid starts to boil
+    (179.9 C at 1 MPa), which a dense or supercritical geofluid
+    reaches before it has given up enough heat to preheat the flow
+    that its high-temperature heat could evaporate.
+
     The cycle fails (no power, with a warning) when the geofluid is
     too cold to evaporate the working fluid at P_wf, as the flash cycle
     does below its separation pressure.
 
-    Returns dict matching power_cycle_analysis() output format.
+    Returns dict matching power_cycle_analysis() output format, plus
+    'T_gf_out_C', the temperature at which the geofluid leaves the
+    heat exchanger [C], and 'pinch_limited', True when the approach
+    temperature rather than T_reject set the working fluid flow.
     """
     fail = {'power_MWe': np.nan, 'cycle': 'binary', 'x_exit': np.nan,
             'h_exit_MJkg': np.nan, 'success': False}
@@ -692,8 +719,17 @@ def _binary_cycle(m_gf, h_gf_in, T_gf_C, P_gf_MPa, pp):
         if dh_wf <= 0:
             return fail
 
-        # HX energy balance (DiPippo, 2016, Eqs. 8.9-8.10)
-        m_wf = m_gf * (h_gf_in - h_gf_out) / dh_wf
+        # HX energy balance (DiPippo, 2016, Eqs. 8.9-8.10), limited by
+        # the approach temperature inside the exchanger
+        ratio = (h_gf_in - h_gf_out) / dh_wf
+        ratio_limit = _binary_flow_ratio_limit(
+            h_gf_in, P_gf_MPa, h_wf_in, h_wf_out, P_wf,
+            pp['delta_T_pinch_C'])
+        pinch_limited = bool(ratio_limit < ratio)
+        if pinch_limited:
+            ratio = ratio_limit
+            h_gf_out = h_gf_in - ratio * dh_wf
+        m_wf = m_gf * ratio
         if m_wf <= 0:
             return fail
 
@@ -704,10 +740,108 @@ def _binary_cycle(m_gf, h_gf_in, T_gf_C, P_gf_MPa, pp):
         result = _two_stage_turbine(m_wf, h_wf_out, P_wf, pp)
         result['cycle'] = 'binary'
         result['Q_in_MW'] = Q_in_MW
+        result['T_gf_out_C'] = float(CP.PropsSI(
+            'T', 'H', h_gf_out, 'P', P_gf_MPa * 1e6, 'Water')) - 273.15
+        result['pinch_limited'] = pinch_limited
         return result
 
     except Exception:
         return fail
+
+
+# Number of sections of the binary heat exchanger at which the
+# approach temperature is checked, in equal steps of working fluid
+# enthalpy; the working fluid's bubble and dew points are added.
+_BINARY_HX_SECTIONS = 200
+
+# Half-width [K] of the band around the geofluid's saturation
+# temperature in which a (T, P) property lookup is replaced by the
+# saturated state, because CoolProp rejects a (T, P) pair on the
+# saturation line.
+_SATURATION_BAND_K = 0.01
+
+
+def _binary_flow_ratio_limit(h_gf_in, P_gf_MPa, h_wf_in, h_wf_out, P_wf_MPa,
+                             delta_T_pinch_C):
+    """
+    Largest working fluid to geofluid mass flow ratio at which the
+    binary heat exchanger keeps its approach temperature everywhere.
+
+    The exchanger is counterflow. Between its hot end and the section
+    where the working fluid has enthalpy h_w, the energy balance per
+    unit geofluid flow is
+
+        h_gf,in - h_gf = r * (h_wf,out - h_w),    r = m_wf / m_gf
+
+    and the geofluid there must be at least delta_T_pinch warmer than
+    the working fluid: T_gf(h_gf) >= T_wf(h_w) + delta_T_pinch. The
+    geofluid temperature rises with its enthalpy, so this is
+    h_gf >= h_req(h_w), the geofluid enthalpy at T_wf(h_w) +
+    delta_T_pinch (the saturated liquid or vapor side of the
+    geofluid's own phase change as that temperature requires), and
+
+        r <= (h_gf,in - h_req(h_w)) / (h_wf,out - h_w)
+
+    The limit is the smallest right-hand side over the exchanger. It
+    is evaluated at _BINARY_HX_SECTIONS sections from the working
+    fluid inlet up to, but not including, the hot end, where the
+    approach is delta_T_pinch by construction and the expression is
+    0/0, plus the working fluid's bubble and dew points, where its
+    temperature profile has its corners. Across the boiling plateau
+    the expression rises with h_w, so the bubble point is the usual
+    minimum: the pinch point of the preheater and evaporator analysis
+    of DiPippo (2016, Sec. 8.2).
+
+    Parameters
+    ----------
+    h_gf_in : float
+        Geofluid inlet enthalpy [J/kg].
+    P_gf_MPa : float
+        Geofluid pressure in the exchanger [MPa].
+    h_wf_in, h_wf_out : float
+        Working fluid inlet and outlet enthalpy [J/kg].
+    P_wf_MPa : float
+        Working fluid pressure [MPa].
+    delta_T_pinch_C : float
+        Minimum approach temperature [K].
+
+    Returns
+    -------
+    float
+        The limiting ratio m_wf / m_gf [-]; zero when the geofluid
+        cannot keep the approach temperature at any flow.
+    """
+    P_gf = P_gf_MPa * 1e6
+    P_wf = P_wf_MPa * 1e6
+
+    h_w = np.linspace(h_wf_in, h_wf_out, _BINARY_HX_SECTIONS + 1)[:-1]
+    if P_wf_MPa < _P_CRIT_MPa:
+        corners = [CP.PropsSI('H', 'P', P_wf, 'Q', q, 'Water')
+                   for q in (0, 1)]
+        h_w = np.sort(np.append(
+            h_w, [h for h in corners if h_wf_in < h < h_wf_out]))
+
+    # Temperature the geofluid must have opposite each section
+    T_req = (CP.PropsSI('T', 'H', h_w, 'P', P_wf, 'Water')
+             + delta_T_pinch_C)
+
+    # ... and the lowest geofluid enthalpy that has it
+    if P_gf_MPa < _P_CRIT_MPa:
+        T_sat = CP.PropsSI('T', 'P', P_gf, 'Q', 0, 'Water')
+        liquid = T_req < T_sat - _SATURATION_BAND_K
+        vapor = T_req > T_sat + _SATURATION_BAND_K
+        # Within the band, the saturated vapor: the conservative side
+        # of the jump in enthalpy across the geofluid's phase change
+        h_req = np.full_like(
+            T_req, CP.PropsSI('H', 'P', P_gf, 'Q', 1, 'Water'))
+        for single_phase in (liquid, vapor):
+            if single_phase.any():
+                h_req[single_phase] = CP.PropsSI(
+                    'H', 'T', T_req[single_phase], 'P', P_gf, 'Water')
+    else:
+        h_req = CP.PropsSI('H', 'T', T_req, 'P', P_gf, 'Water')
+
+    return max(float(np.min((h_gf_in - h_req) / (h_wf_out - h_w))), 0.0)
 
 
 # ====================================================================
