@@ -216,6 +216,25 @@ def test_target_whp_raises_the_floor(analytic_march):
     assert raw['whp_MPa'] == pytest.approx(5.0, abs=0.01), 'WHP meets the target, got ' + str(raw['whp_MPa'])
 
 
+def test_target_whp_below_the_floor_is_pumped_to_the_floor(analytic_march):
+    """A caller's target does not take a pumped well below the floor.
+
+    The self-flow WHP (~2.5 MPa) is above the 1 MPa target and below
+    the 5 MPa floor. Pumped to the target, the pump would add no
+    pressure and the well would be marked pumped at ~2.5 MPa.
+    """
+    cfg = PumpConfig(mode='auto', min_self_flow_whp_MPa=5.0, target_whp_MPa=1.0)
+    raw = _solve(P_SELF_FLOWS, cfg)
+    assert raw['success'] and raw['pumped'] and not raw['self_flowing'], raw.get('message')
+    assert raw['self_flow_whp_MPa'] == pytest.approx(2.5, abs=0.1), 'between the target and the floor'
+    assert raw['whp_MPa'] == pytest.approx(5.0, abs=cfg.tolerance_MPa), 'pumped to the floor'
+    assert raw['dP_pump_MPa'] > 0.0 and raw['pump_power_MWe'] > 0.0, 'the pump adds pressure'
+
+    dead = _solve(P_DIES, PumpConfig(mode='auto', min_self_flow_whp_MPa=5.0, target_whp_MPa=1.0))
+    assert dead['success'] and dead['pumped'], dead.get('message')
+    assert dead['whp_MPa'] == pytest.approx(5.0, abs=cfg.tolerance_MPa), 'a column that dies is pumped to the floor too'
+
+
 def test_mode_never_reports_but_does_not_pump(analytic_march):
     """With the pump off, a low wellhead pressure is only flagged."""
     raw = _solve(P_SELF_FLOWS, PumpConfig(mode='never', min_self_flow_whp_MPa=5.0))

@@ -210,7 +210,16 @@ def test_well_params_use_an_integer_grid():
 def test_convective_acceleration_reaches_the_march_parameters():
     """The switch is off by default and is passed on as a bool."""
     assert WellConfig(depth_m=2100.0).to_well_params()['convective_acceleration'] is False
-    assert WellConfig(depth_m=2100.0, convective_acceleration=1).to_well_params()['convective_acceleration'] is True
+    assert WellConfig(depth_m=2100.0, convective_acceleration=True).to_well_params()['convective_acceleration'] is True
+
+
+@pytest.mark.parametrize('value', ['False', 'false', 'no', 0, 1, None])
+def test_convective_acceleration_must_be_a_bool(value):
+    """A string such as 'False' is truthy and would switch the term on."""
+    with pytest.raises(ValueError, match='convective_acceleration'):
+        WellConfig(convective_acceleration=value).validate()
+    WellConfig(convective_acceleration=False).validate()
+    WellConfig(convective_acceleration=True).validate()
 
 
 def test_non_integral_step_rejected():

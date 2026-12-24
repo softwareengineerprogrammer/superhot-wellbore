@@ -423,6 +423,10 @@ class WellConfig:
             raise ValueError('roughness_m must not be negative')
         if self.heat_loss_factor < 0:
             raise ValueError('heat_loss_factor must not be negative')
+        if not isinstance(self.convective_acceleration, (bool, np.bool_)):
+            # bool('False') is True: a string from a JSON file or a
+            # --set override would switch the term on.
+            raise ValueError(f'convective_acceleration must be true or false, got {self.convective_acceleration!r}')
 
 
 @dataclass
@@ -851,7 +855,7 @@ class PumpConfig:
     min_self_flow_whp_MPa : float
         Wellhead pressure below which a self-flowing well is pumped
         anyway [MPa] (mode 'auto'). Also the lowest pumped wellhead
-        pressure when target_whp_MPa is None.
+        pressure.
     max_depth_m : float
         Deepest acceptable pump setting depth [m].
     max_intake_temperature_C : float
@@ -869,8 +873,9 @@ class PumpConfig:
                     pump_flags; the solve fails only when it does not
     target_whp_MPa : float or None
         Pumped wellhead pressure [MPa]. None selects the vapour
-        pressure at the intake temperature plus npsh_margin_MPa, or
-        min_self_flow_whp_MPa if that is higher.
+        pressure at the intake temperature plus npsh_margin_MPa. In
+        either case the well is pumped to min_self_flow_whp_MPa if
+        that is higher.
     tolerance_MPa : float
         Convergence tolerance on the pumped wellhead pressure [MPa].
     max_dP_MPa : float

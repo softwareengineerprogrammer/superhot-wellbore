@@ -30,13 +30,14 @@ Method
     h2 = h1 + dP / (rho1 * eta), and the upper segment is marched
     from the intake to the surface with the same physics. dP is
     solved so that the wellhead pressure meets the target: the
-    caller's target, or the higher of P_sat(T_intake) + NPSH margin
-    and the self-flow floor. The first keeps the wellhead stream
-    liquid, because the fluid only cools on the way up; the second
-    keeps a pumped well from delivering below the pressure it is
-    pumped for, which the first alone allows when the intake is
-    cool (below about 163 C for a 1 MPa floor and the default
-    margin).
+    caller's target or, without one, P_sat(T_intake) + NPSH margin,
+    and in either case at least the self-flow floor. The vapour
+    pressure rule keeps the wellhead stream liquid, because the
+    fluid only cools on the way up. The floor keeps a pumped well
+    from delivering below the pressure it is pumped for, which a
+    caller's target below the floor would allow, and so would the
+    vapour pressure rule when the intake is cool (below about 162 C
+    for a 1 MPa floor and the default margin).
 
 4.  Pump power per well is m dP / (rho1 eta), the same expression
     GEOPHIRES uses for its production pumps.
@@ -570,7 +571,9 @@ def solve_pumped_state(
     rho1 = float(intake['density_kgm3'])
     eta = float(pump_cfg.efficiency)
     if pump_cfg.target_whp_MPa is not None:
-        target = float(pump_cfg.target_whp_MPa)
+        # The caller's target, or the self-flow floor when that is
+        # higher: the pressure the unpumped well was found short of.
+        target = float(floor)
     else:
         # At least the self-flow floor: the vapour-pressure rule alone
         # leaves a cool intake's wellhead below the floor the well was
@@ -603,10 +606,9 @@ def solve_pumped_state(
 
     if reached and whp_self >= target:
         # The self-flow WHP already meets the pump target (mode
-        # 'always' on a self-flowing well, or a caller's target below
-        # the floor): a pump can only raise the pressure, so it runs
-        # without a pressure rise (the search on dP >= 0 could not
-        # come down to the target).
+        # 'always' on a self-flowing well): a pump can only raise the
+        # pressure, so it runs without a pressure rise (the search on
+        # dP >= 0 could not come down to the target).
         dP, whp, converged, n_marches = 0.0, evaluate(0.0), True, 1
     else:
         dP0 = target + rho1 * GRAVITY * z_p / 1e6 - P1
