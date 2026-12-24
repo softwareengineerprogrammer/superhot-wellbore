@@ -346,6 +346,15 @@ class WellConfig:
         Absolute casing roughness [m].
     heat_loss_factor : float
         Overall wellbore heat transfer coefficient U [W/m/K].
+    convective_acceleration : bool
+        Include the convective acceleration term rho*v*dv/dz in the
+        momentum equation of the wellbore march (see
+        wellbore_physics.acceleration_pressure_gradient()). False, the
+        default, is Eq. 4 of Scott (2026), which has gravity and
+        friction only. The term lowers the wellhead pressure where the
+        fluid is fast and expanding: by a few tenths of a percent for
+        superheated steam at 8 MPa and 50 m/s, by several percent in a
+        flashing column or at a wellhead pressure of 2 MPa.
     """
 
     depth_m: Optional[float] = None
@@ -353,6 +362,7 @@ class WellConfig:
     delta_z_m: float = 10.0
     roughness_m: float = 4.6e-5
     heat_loss_factor: float = 2.5
+    convective_acceleration: bool = False
 
     def to_well_params(self, depth_m=None):
         """
@@ -367,7 +377,7 @@ class WellConfig:
         -------
         dict
             Keys 'depth_m', 'diameter_m', 'delta_z_m', 'roughness_m',
-            'heat_loss_factor'.
+            'heat_loss_factor', 'convective_acceleration'.
 
         Notes
         -----
@@ -386,6 +396,7 @@ class WellConfig:
             'delta_z_m': int(round(float(self.delta_z_m))),
             'roughness_m': float(self.roughness_m),
             'heat_loss_factor': float(self.heat_loss_factor),
+            'convective_acceleration': bool(self.convective_acceleration),
         }
 
     def validate(self):

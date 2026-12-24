@@ -72,6 +72,40 @@ def test_coupled_solve_is_physically_ordered():
     assert np.isfinite(first.power_MWe), 'the power diagnostic is available, got ' + str(first.power_MWe)
 
 
+@pytest.mark.slow
+def test_convective_acceleration_lowers_the_wellhead_pressure():
+    """
+    Accelerating the fluid costs pressure, so a well produced at a
+    given flow rate reaches the surface at a lower pressure with the
+    term than without it, and the bottomhole state is the same. The
+    difference grows with the flow rate, as the steam gets faster and
+    its wellhead pressure lower: 3 kPa of 16.4 MPa at 45 kg/s and
+    134 kPa of 6.2 MPa at 80 kg/s.
+    """
+
+    def _solved(mass_flow_kgs, convective_acceleration):
+        request = CoupledWellboreRequest.from_dict(
+            {
+                'reservoir': {'P_reservoir_MPa': 30.0, 'T_reservoir_C': 450.0, 'transmissivity_md_m': 1000.0},
+                'well': {'convective_acceleration': convective_acceleration},
+                'operating': {'control': 'flow', 'mass_flow_kgs': mass_flow_kgs},
+                'time': {'plant_lifetime_yr': 2, 'timesteps_per_year': 2},
+                'solver': {'max_solve_points': 2},
+            }
+        )
+        profile = CoupledWellboreClient(request).solve_profile()
+        assert profile.n_failed == 0, 'every timestep is usable'
+        return profile.initial
+
+    drop_kPa = {}
+    for mass_flow_kgs in (45.0, 80.0):
+        without, with_term = _solved(mass_flow_kgs, False), _solved(mass_flow_kgs, True)
+        assert with_term.P_bh_MPa == pytest.approx(without.P_bh_MPa, abs=1e-12), 'the inflow is not affected'
+        drop_kPa[mass_flow_kgs] = (without.whp_MPa - with_term.whp_MPa) * 1e3
+    assert 1.0 < drop_kPa[45.0] < 6.0, f'{drop_kPa[45.0]:.1f} kPa at 45 kg/s'
+    assert 80.0 < drop_kPa[80.0] < 200.0, f'{drop_kPa[80.0]:.1f} kPa at 80 kg/s'
+
+
 # ====================================================================
 # HELD FLOW RATE
 # ====================================================================

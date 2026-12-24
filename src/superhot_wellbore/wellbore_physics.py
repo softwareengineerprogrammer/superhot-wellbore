@@ -58,6 +58,9 @@ superhot wells the density gradient is relatively gradual (no flash front),
 so the acceleration term is small compared to gravity and friction;
 and (ii) the effect of fluid acceleration on *energy* is still
 captured through the kinetic energy term in Eq. 5 (see below).
+The term can be included: well_params 'convective_acceleration'
+(False by default, which is Eq. 4 as published) adds it to the
+pressure gradient, see acceleration_pressure_gradient().
 The friction term uses the Darcy-Weisbach formulation with the
 Swamee-Jain (1976) explicit approximation to the Colebrook-White
 equation (see friction_factor() docstring). For two-phase
@@ -124,12 +127,16 @@ The key approximations are:
        fraction) flow but becomes inaccurate at low vapor quality
        where buoyancy-driven slip is significant. Slip does not affect
        bulk enthalpy but does affect the pressure gradient.
-    2. Convective acceleration neglected in the momentum equation:
-       the rho*u*du/ds term is omitted from Eq. 4, following
-       Nathenson (1974). This is appropriate when density changes
-       are gradual (no abrupt flash front), as is the case for
-       superhot single-phase or high-quality two-phase flow. The
+    2. Convective acceleration neglected in the momentum equation
+       by default: the rho*u*du/ds term is omitted from Eq. 4,
+       following Nathenson (1974). This is appropriate when density
+       changes are gradual (no abrupt flash front), as is the case
+       for superhot single-phase or high-quality two-phase flow. The
        kinetic energy effect on enthalpy is still captured in Eq. 5.
+       well_params 'convective_acceleration' = True includes the
+       term (acceleration_pressure_gradient()); it matters where the
+       fluid is fast and expanding, i.e. at low wellhead pressures
+       and in flashing columns.
     3. Homogeneous friction model: the Darcy-Weisbach friction factor
        is computed from the mixture Reynolds number rather than using
        a two-phase friction multiplier (e.g., Lockhart-Martinelli).
@@ -176,14 +183,18 @@ Phase slip:
     separate treatment of phase velocities.
 
 Convective acceleration:
-    Adding the rho*u*du/ds term to the momentum equation would give
-    the full non-conservative form (Tonkin et al., 2021, Eq. 102).
-    This matters primarily for flashing wells with abrupt density
-    changes. For superhot wells, Tonkin et al. (2021, Section 7.1)
-    showed that the approximate momentum flux can overestimate the
-    pressure loss due to acceleration, with errors up to ~40% in
-    wellhead pressure in extreme cases. For our target application
-    (single-phase or high-quality two-phase), the effect is small.
+    Available as well_params 'convective_acceleration' (see
+    acceleration_pressure_gradient()): the rho*u*du/ds term of the
+    full non-conservative momentum equation (Tonkin et al., 2021,
+    Eq. 102), evaluated with the density gradient the energy
+    equation already uses. It matters primarily for flashing wells
+    with abrupt density changes; Tonkin et al. (2021, Section 7.1)
+    report errors of up to ~40% in wellhead pressure in extreme
+    cases when it is left out. For single-phase or high-quality
+    two-phase flow at high wellhead pressure the effect is small.
+    There is still no critical-flow closure: as the velocity
+    approaches the sound speed the term grows without bound, the
+    march runs out of pressure and the state fails.
 
 Depth- or temperature-dependent heat-loss coefficient:
     The current model uses a constant U [W/m/K]. For a more realistic
@@ -211,6 +222,9 @@ Scott (2026, Table 1):
     delta_z_m        = 10      Vertical step size [m]
     heat_loss_factor = 2.5    Heat-loss coefficient U [W/m/K]
     roughness_m      = 0.046e-3  Pipe roughness [m], commercial steel
+
+and, beyond that table, convective_acceleration = False (Eq. 4 as
+published; True adds rho*v*dv/dz to the momentum equation).
 
 References
 ----------
@@ -348,6 +362,7 @@ DEFAULT_WELL_PARAMS = {
     'delta_z_m': 10,             # Vertical step size [m]
     'heat_loss_factor': 2.5,     # Heat-loss coefficient U [W/m/K]
     'roughness_m': 0.046e-3,     # Pipe roughness [m], commercial steel
+    'convective_acceleration': False,  # rho*v*dv/dz in the momentum equation
 }
 
 # Relative pressure step of the finite difference in _hem_sound_speed().
@@ -973,7 +988,9 @@ def pressure_gradient(density, velocity, viscosity, diameter,
     case (compared to the exact model), but that case involves
     aggressive flashing that is not typical of superhot production.
     The kinetic energy effect on *enthalpy* is captured separately
-    in Eq. 5 (enthalpy_gradient).
+    in Eq. 5 (enthalpy_gradient). The omitted term is available
+    separately, see acceleration_pressure_gradient(); the march adds
+    it when well_params 'convective_acceleration' is True.
 
     Derivation
     ----------
@@ -1019,6 +1036,64 @@ def pressure_gradient(density, velocity, viscosity, diameter,
     dp_total = dp_gravity + dp_friction
 
     return dp_total, dp_gravity, dp_friction
+
+
+def acceleration_pressure_gradient(mass_flow_rate, density, drho_dz, area):
+    """
+    Pressure gradient of the convective acceleration term.
+
+    The steady-state homogeneous momentum equation (Tonkin et al.,
+    2021, Eq. 102) is, with z positive upward,
+
+        rho*v*dv/dz + dP/dz + rho*g + (f/2D)*rho*v^2 = 0
+
+    Eq. 4 of Scott (2026), pressure_gradient(), leaves out the first
+    term. For a constant mass flux G = mdot/A, v = G/rho and
+
+        dv/dz = -(G / rho^2) * drho/dz
+
+    (the relation enthalpy_gradient() uses for the kinetic energy
+    term), so
+
+        rho*v*dv/dz = -(G^2 / rho^2) * drho/dz
+
+    and the pressure drop per metre going up gains
+
+        -(G^2 / rho^2) * drho/dz
+
+    which is positive where the fluid expands on the way up
+    (drho/dz < 0): accelerating the fluid costs pressure. Integrated
+    over the well it is G^2 * (1/rho_wh - 1/rho_fz), the change of
+    the momentum flux.
+
+    Since drho/dz = (drho/dP)_h dP/dz + (drho/dh)_P dh/dz and
+    (drho/dP)_h + (drho/dh)_P / rho = (drho/dP)_s = 1/c^2, solving
+    the momentum and energy equations with this term for dP/dz gives
+    a quotient whose denominator is 1 - (v/c)^2, with c the sound
+    speed of the fluid (the homogeneous-equilibrium one in two-phase
+    flow). For an adiabatic, frictionless column it is
+    dP/dz = -rho*g / (1 - (v/c)^2). The march does not form that
+    quotient. It takes drho/dz as the backward difference of the
+    previous step, as the energy equation does, which is a
+    fixed-point iteration of the same relation carried from step to
+    step: it converges to the quotient for v < c and grows without
+    bound as v approaches c. tests/test_march_verification.py checks
+    it against an integration of the explicit system.
+
+    Parameters
+    ----------
+    mass_flow_rate : float - Mass flow rate [kg/s]
+    density        : float - Fluid density [kg/m3]
+    drho_dz        : float - Density gradient [kg/m3/m] (finite diff.)
+    area           : float - Pipe cross-sectional area [m2]
+
+    Returns
+    -------
+    float - Pressure drop per metre going up due to acceleration
+        [Pa/m]: positive for an expanding fluid, negative where the
+        fluid gets denser on the way up and decelerates.
+    """
+    return -((mass_flow_rate / area) ** 2) * drho_dz / density**2
 
 
 # ===================================================================
@@ -1198,6 +1273,9 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
             delta_z_m       : float - Vertical step size [m] (default 10)
             heat_loss_factor: float - U [W/m/K] (default 2.5)
             roughness_m     : float - Pipe roughness [m] (default 0.046 mm)
+            convective_acceleration : bool - include rho*v*dv/dz in
+                the momentum equation (default False, Eq. 4 as
+                published); see acceleration_pressure_gradient()
     diagnostics : dict or None
         Keyword only. If a dict is given, the two-phase choke check
         writes its findings into it (the return value is unchanged):
@@ -1249,6 +1327,7 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
     delta_z = params['delta_z_m']
     U = params['heat_loss_factor']
     roughness = params['roughness_m']
+    convective_acceleration = bool(params.get('convective_acceleration', False))
 
     area = pi * (diameter / 2.0)**2
 
@@ -1399,6 +1478,11 @@ def wellbore_simulate(P_bottom_MPa, feedzone_enthalpy, mass_flow_rate,
         dp_total, _, _ = pressure_gradient(density, velocity,
                                            viscosity, diameter,
                                            roughness)
+        if convective_acceleration:
+            # rho*v*dv/dz, with the density gradient of the energy
+            # equation (Eq. 5).
+            dp_total += acceleration_pressure_gradient(
+                mass_flow_rate, density, drho_dz, area)
         pressure_new = pressure - (dp_total * delta_z) / 1e6  # Pa -> MPa
 
         if pressure_new > pressure:

@@ -207,6 +207,12 @@ def test_well_params_use_an_integer_grid():
     assert isinstance(parameters['diameter_m'], float), 'diameter stays a float'
 
 
+def test_convective_acceleration_reaches_the_march_parameters():
+    """The switch is off by default and is passed on as a bool."""
+    assert WellConfig(depth_m=2100.0).to_well_params()['convective_acceleration'] is False
+    assert WellConfig(depth_m=2100.0, convective_acceleration=1).to_well_params()['convective_acceleration'] is True
+
+
 def test_non_integral_step_rejected():
     """A fractional integration step cannot index the march."""
     config = WellConfig(delta_z_m=2.5)
