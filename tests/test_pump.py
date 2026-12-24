@@ -154,20 +154,57 @@ def test_self_flow_above_the_floor_is_left_alone(analytic_march):
     assert len(analytic_march.calls) == 1, 'a single march'
 
 
-def test_self_flow_below_the_floor_is_pumped_in_auto(analytic_march):
+def test_self_flow_below_the_floor_is_pumped_to_the_floor(analytic_march):
     """Reaching the surface below the floor counts as not self-flowing.
 
-    Here the self-flow WHP (~2.5 MPa) is below the floor but already
-    above the pump target (the vapour pressure at the intake plus the
-    NPSH margin): the pump runs without a pressure rise. The search on
-    dP >= 0 used to fail such a well (the CATF NOAK 200 C / 25 C/km
-    cell).
+    Here the self-flow WHP (~2.5 MPa) is below the 5 MPa floor but
+    above the vapour pressure at the intake plus the NPSH margin
+    (~1.6 MPa), so the whole column qualifies as an intake and the
+    pump sits at the surface. It raises the wellhead to the floor:
+    stopping at the vapour-pressure target would leave the well
+    pumped and still below the floor it was found short of.
     """
-    raw = _solve(P_SELF_FLOWS, PumpConfig(mode='auto', min_self_flow_whp_MPa=5.0))
+    cfg = PumpConfig(mode='auto', min_self_flow_whp_MPa=5.0)
+    raw = _solve(P_SELF_FLOWS, cfg)
     assert raw['success'], raw.get('message')
     assert raw['pumped'] and not raw['self_flowing'], 'pumped'
     assert 'self_flow_below_floor' in raw['pump_flags'], raw['pump_flags']
-    assert np.isfinite(raw['self_flow_whp_MPa']), 'the unpumped WHP is still reported'
+    assert raw['self_flow_whp_MPa'] == pytest.approx(2.5, abs=0.1), 'the unpumped WHP is still reported'
+    assert saturation_pressure_MPa(raw['T_pump_intake_C']) + cfg.npsh_margin_MPa < raw['self_flow_whp_MPa'], (
+        'the vapour-pressure target is already met'
+    )
+    assert raw['whp_MPa'] == pytest.approx(5.0, abs=cfg.tolerance_MPa), 'pumped to the floor'
+    assert raw['dP_pump_MPa'] == pytest.approx(5.0 - raw['self_flow_whp_MPa'], abs=cfg.tolerance_MPa), (
+        'a surface pump adds the shortfall'
+    )
+    assert raw['pump_power_MWe'] > 0.0, 'the rise costs power'
+
+
+def test_cool_intake_is_pumped_to_the_floor(analytic_march):
+    """The pumped WHP is at least the self-flow floor.
+
+    A 120 C column that dies before the surface has a vapour-pressure
+    target of ~0.54 MPa, below the default 1 MPa floor. Pumped to
+    that, the well would be marked pumped and still deliver below the
+    floor.
+    """
+    cfg = PumpConfig(mode='auto')
+    raw = _solve(P_DIES, cfg, h_Jkg=_h_Jkg(120.0, P_DIES))
+    assert raw['success'] and raw['pumped'], raw.get('message')
+    vapour_target = saturation_pressure_MPa(raw['T_pump_intake_C']) + cfg.npsh_margin_MPa
+    assert vapour_target < cfg.min_self_flow_whp_MPa, f'vapour-pressure target {vapour_target} below the floor'
+    assert raw['whp_MPa'] == pytest.approx(cfg.min_self_flow_whp_MPa, abs=cfg.tolerance_MPa), 'pumped to the floor'
+
+
+def test_mode_always_adds_no_pressure_to_a_well_above_the_target(analytic_march):
+    """A pump can only raise the pressure.
+
+    Under 'always' a well that self-flows above both the floor and
+    the vapour-pressure target is pumped without a pressure rise; the
+    search on dP >= 0 could not come down to the target.
+    """
+    raw = _solve(P_SELF_FLOWS, PumpConfig(mode='always'))
+    assert raw['success'] and raw['pumped'] and raw['self_flowing'], raw.get('message')
     assert raw['dP_pump_MPa'] == 0.0 and raw['pump_power_MWe'] == 0.0, 'no pressure rise'
     assert raw['whp_MPa'] == pytest.approx(raw['self_flow_whp_MPa'], abs=0.01), 'the self-flow WHP'
 
