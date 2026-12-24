@@ -154,9 +154,11 @@ downhole production pump on top of the unmodified core
    lower segment).
 3. The pump raises the pressure by `dP` with `h₂ = h₁ + dP / (ρ₁ η)`, and the
    upper segment is marched from the intake to the surface. `dP` is solved so
-   that the wellhead pressure meets `pump.target_whp_MPa`, or
-   `P_sat(T_intake) + npsh_margin` when no target is given (the stream then
-   stays liquid to the wellhead). Pump power per well is `ṁ dP / (ρ₁ η)`.
+   that the wellhead pressure meets `pump.target_whp_MPa`. When no target is
+   given, the target is the greater of `P_sat(T_intake) + npsh_margin` (the
+   stream then stays liquid to the wellhead) and `pump.min_self_flow_whp_MPa`,
+   so a pumped well does not deliver below the self-flow floor. Pump power per
+   well is `ṁ dP / (ρ₁ η)`.
 4. The intake is compared with an ESP envelope (`pump.max_depth_m`,
    `pump.max_intake_temperature_C`). Under `pump.envelope = 'flag'` (default)
    a pump outside it is modelled and reported in `pump_flags`; under
@@ -169,11 +171,11 @@ The `pump` request section (`PumpConfig`):
 | `mode` | `auto` | `never` (fail as before), `auto` (pump only when not self-flowing), `always` |
 | `efficiency` | `0.80` | pump efficiency η |
 | `npsh_margin_MPa` | `0.3447` | intake margin above `P_sat(T)`; also sets the default pumped WHP |
-| `min_self_flow_whp_MPa` | `1.0` | self-flow floor on the unpumped wellhead pressure |
+| `min_self_flow_whp_MPa` | `1.0` | self-flow floor on the unpumped wellhead pressure; the least pumped WHP when no target is given |
 | `max_depth_m` | `1500` | ESP setting-depth limit |
 | `max_intake_temperature_C` | `250` | ESP intake-temperature limit |
 | `envelope` | `flag` | `flag` or `enforce` |
-| `target_whp_MPa` | `None` | pumped wellhead pressure; `None` selects `P_sat(T_intake) + margin` |
+| `target_whp_MPa` | `None` | pumped wellhead pressure; `None` selects the greater of `P_sat(T_intake) + margin` and the floor |
 | `tolerance_MPa` | `0.01` | convergence tolerance on the pumped WHP |
 | `max_dP_MPa` | `60` | upper bound of the pump pressure rise |
 
@@ -199,6 +201,16 @@ In GEOPHIRES these map onto `Superhot Production Pump` (mode),
 Efficiency` as the efficiency and `Production Wellhead Pressure` (when
 provided) as the target; GEOPHIRES prices the pumps through its own
 production-pump cost correlation from the reported pump power and depth.
+
+#### Convective acceleration
+
+The momentum equation of the core march has gravity and friction. With
+`well.convective_acceleration = True` (default `False`) the march adds the
+convective acceleration `−ρ v dv/dz`, evaluated from the same lagged density
+gradient as the kinetic-energy term of the energy equation. The default
+reproduces the published results. The term lowers the wellhead pressure by
+0.3 % for an IDDP-1-like well (12 MPa, 48 kg/s) and by 3–7 % in test wells
+with faster flow.
 
 #### Prescribed inflow
 
